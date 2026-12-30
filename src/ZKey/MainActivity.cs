@@ -72,6 +72,10 @@ public sealed class MainActivity : Activity
         column.AddView(style.SectionTitle(GetString(Resource.String.section_dictionary)));
         column.AddView(DictionaryCard());
 
+        // Neither card sets anything: they say what the keyboard does that it does not show.
+        column.AddView(style.SectionTitle(GetString(Resource.String.section_touch)));
+        column.AddView(GestureCard());
+
         column.AddView(style.SectionTitle(GetString(Resource.String.section_hardware)));
         column.AddView(ShortcutCard());
 
@@ -252,6 +256,16 @@ public sealed class MainActivity : Activity
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.forget_title), GetString(Resource.String.forget_summary))
             .WithTitleColor(style.Danger)
             .OnClick(ConfirmClearLearning));
+        return card;
+    }
+
+    View GestureCard()
+    {
+        var card = new CardView(this, style);
+        card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_cursor)).WithValue(GetString(Resource.String.touch_hold_space)));
+        card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_mode)).WithValue(GetString(Resource.String.touch_swipe_space)));
+        card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_clipboard)).WithValue(GetString(Resource.String.touch_hold_symbols)));
+        card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_close)).WithValue(GetString(Resource.String.touch_swipe_down)));
         return card;
     }
 

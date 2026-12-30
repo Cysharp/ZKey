@@ -63,6 +63,14 @@
   <string name="forget_message">Delete everything the keyboard has learned from your typing? This cannot be undone.</string>
   <string name="forget_done">Learned data deleted</string>
 
+  <string name="section_touch">On-screen keyboard shortcuts</string>
+  <string name="shortcut_cursor">Move the cursor</string>
+  <string name="touch_hold_space">Hold the space bar</string>
+  <string name="touch_swipe_space">Swipe the space bar sideways</string>
+  <string name="touch_hold_symbols">Hold the symbols key</string>
+  <string name="shortcut_close">Close the keyboard</string>
+  <string name="touch_swipe_down">Swipe down</string>
+
   <string name="section_hardware">Physical keyboard shortcuts</string>
   <string name="shortcut_mode">Japanese / English</string>
   <string name="shortcut_keys">On-screen keyboard</string>

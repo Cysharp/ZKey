@@ -58,6 +58,14 @@
   <string name="forget_message">入力から学習した内容をすべて削除しますか？この操作は取り消せません。</string>
   <string name="forget_done">学習データを削除しました</string>
 
+  <string name="section_touch">画面キーボードのショートカット</string>
+  <string name="shortcut_cursor">カーソル移動</string>
+  <string name="touch_hold_space">スペースバーを長押し</string>
+  <string name="touch_swipe_space">スペースバーをフリック</string>
+  <string name="touch_hold_symbols">記号キーを長押し</string>
+  <string name="shortcut_close">キーボードを閉じる</string>
+  <string name="touch_swipe_down">下にスワイプ</string>
+
   <string name="section_hardware">物理キーボードのショートカット</string>
   <string name="shortcut_mode">日本語 / 英数の切り替え</string>
   <string name="shortcut_keys">画面キーボードの表示</string>
