@@ -3,6 +3,8 @@
 [![CI](https://github.com/Cysharp/ZKey/workflows/build/badge.svg)](https://github.com/Cysharp/ZKey/actions)
 [![Releases](https://img.shields.io/github/release/Cysharp/ZKey.svg)](https://github.com/Cysharp/ZKey/releases)
 
+English | [Japanese](README.ja.md)
+
 A Japanese keyboard (IME) for Android that types on QWERTY only: no flick input, no 12-key
 layout. Written in C# on .NET 11 and compiled with Native AOT.
 
@@ -11,6 +13,9 @@ Conversion is done by [Mozc](https://github.com/google/mozc). With the optional
 [ZenzInfer](https://github.com/nuskey8/ZenzInfer), it also converts while you type, corrects
 slips of the finger and reorders the candidates. The app asks for no permission at all, so
 nothing that is typed can leave the device.
+
+![](./docs/keyboard1.png)
+![](./docs/keyboard2.png)
 
 ## Getting Started
 
@@ -23,6 +28,8 @@ ZKey needs Android 11 or later on an arm64 device.
 3. Optional, for the features that use Zenz: download `zenz-v3.5-xsmall-Q8_0.gguf` from the
    same release, tap **Add the Zenz model** in ZKey and choose the file. ZKey copies it into
    its own storage, so the downloaded file can be deleted afterwards.
+
+For details on how to use it, please see the [Japanese ReadMe](README.ja.md).
 
 ### Installing and updating with Obtainium
 
