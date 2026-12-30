@@ -1,0 +1,79 @@
+# Release signing (optional): set the repository secrets below. Without ANDROID_KEYSTORE_BASE64 the APK is signed with the Android debug key (e.g. PRs from forks).
+#   ANDROID_KEYSTORE_BASE64    - Base64 of zkey-release.keystore (PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("zkey-release.keystore")))
+#   ANDROID_SIGNING_STORE_PASS - key store password (PKCS12: the key has the same one; the alias is fixed in ZKey.csproj)
+
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet-build:
+    runs-on: windows-latest
+    steps:
+      # external/ZenzInfer is a submodule: its C# binding is compiled into the app.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: 21
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Test
+        run: dotnet test --project tests/ZKey.Tests/ZKey.Tests.csproj -c Release
+
+      # Native AOT Release for phones only: the x86_64 half of a plain build is for the emulator.
+      - name: Publish (Release, android-arm64)
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ZKEY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASS }}
+        run: |
+          if ($env:ANDROID_KEYSTORE_BASE64) {
+            # ZKey.csproj signs with the key store that ZKEY_KEYSTORE names.
+            $env:ZKEY_KEYSTORE = Join-Path $env:RUNNER_TEMP "zkey-release.keystore"
+            [IO.File]::WriteAllBytes($env:ZKEY_KEYSTORE, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+            Write-Host "Publishing with the release key store"
+          } else {
+            Write-Warning "ANDROID_KEYSTORE_BASE64 not set - publishing with the Android debug key"
+          }
+          dotnet publish src/ZKey/ZKey.csproj -c Release -f net11.0-android -r android-arm64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Resolve signed APK path
+        id: signed_apk
+        shell: pwsh
+        run: |
+          $base = "src/ZKey/bin/Release/net11.0-android"
+          $found = @(Get-ChildItem -Path $base -Recurse -Filter "com.cysharp.zkey-Signed.apk" -File -ErrorAction SilentlyContinue)
+          if ($found.Count -eq 0) { throw "Signed APK not found under $base" }
+          $pick = $found | Where-Object { $_.FullName -match '[\\/]publish[\\/]' } | Select-Object -First 1
+          if (-not $pick) { $pick = $found[0] }
+          if ($found.Count -gt 1) { Write-Warning "Multiple APKs ($($found.Count)); uploading: $($pick.FullName)" }
+          "apk_path=$($pick.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.signed_apk.outputs.apk_path }}
+          archive: false
+          if-no-files-found: error

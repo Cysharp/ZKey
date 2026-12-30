@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A keycap with a Z on it. The canvas is the 108dp adaptive-icon layer; the key is as large
+  as the 66dp circle in the middle allows, which is all a launcher is sure to show.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <!-- The side of the key, showing below its face. -->
+  <path
+      android:fillColor="#AEB4BF"
+      android:pathData="M39.5,31h29a10.5,10.5 0 0 1 10.5,10.5v29a10.5,10.5 0 0 1 -10.5,10.5h-29a10.5,10.5 0 0 1 -10.5,-10.5v-29a10.5,10.5 0 0 1 10.5,-10.5z" />
+  <!-- The face of the key. -->
+  <path
+      android:fillColor="#F4F5F7"
+      android:pathData="M39.5,27h29a10.5,10.5 0 0 1 10.5,10.5v25a10.5,10.5 0 0 1 -10.5,10.5h-29a10.5,10.5 0 0 1 -10.5,-10.5v-25a10.5,10.5 0 0 1 10.5,-10.5z" />
+  <path
+      android:fillColor="#0A84FF"
+      android:pathData="M42,38h24v6l-16.3,12h16.3v6h-24v-6l16.3,-12h-16.3z" />
+</vector>

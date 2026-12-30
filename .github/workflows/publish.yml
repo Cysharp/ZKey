@@ -1,0 +1,145 @@
+# Manual publish: set the version from the input, build the signed APK, create the GitHub Release (title v*.*.*) and its git tag.
+# The release gets two assets: com.cysharp.zkey.apk and the optional zenz model the app asks for.
+# Requires the same signing secrets as build.yml (ANDROID_KEYSTORE_BASE64, ANDROID_SIGNING_STORE_PASS).
+
+name: publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "tag: git tag you want create. (sample 1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+env:
+  # The model is not in the repository. It is taken from Hugging Face at a fixed revision and
+  # attached under the name the app looks for.
+  ZENZ_MODEL_URL: https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf/resolve/3f1dd14ab8e172e9be09ed02b9772678b9b5705a/ggml-model-Q8_0.gguf
+  ZENZ_MODEL_SHA256: 47267b1158ef284d6b1229afd96c66ac6e1c520c41f73219792c49c9381df64b
+  ZENZ_MODEL_NAME: zenz-v3.5-xsmall-Q8_0.gguf
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Parse version and tag
+        id: ver
+        shell: pwsh
+        env:
+          RAW_TAG: ${{ inputs.tag }}
+        run: |
+          $raw = "$env:RAW_TAG".Trim()
+          if ([string]::IsNullOrWhiteSpace($raw)) { throw "tag is required" }
+          if ($raw -match '^v\d') {
+            $tagV = $raw
+            $num = $raw.Substring(1)
+          } else {
+            $num = $raw
+            $tagV = "v$raw"
+          }
+          if ($num -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Version must be semver MAJOR.MINOR.PATCH (e.g. 1.0.0 or v1.0.0)"
+          }
+          $parts = $num.Split('.')
+          $maj = [int]$parts[0]; $min = [int]$parts[1]; $pat = [int]$parts[2]
+          $code = $maj * 1000000 + $min * 1000 + $pat
+          "tag_v=$tagV" >> $env:GITHUB_OUTPUT
+          "semver=$num" >> $env:GITHUB_OUTPUT
+          "app_version=$code" >> $env:GITHUB_OUTPUT
+          Write-Host "Release tag: $tagV  |  Version: $num  |  ApplicationVersion (code): $code"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: 21
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Test
+        run: dotnet test --project tests/ZKey.Tests/ZKey.Tests.csproj -c Release
+
+      - name: Publish (Release, versioned, signed)
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ZKEY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASS }}
+        run: |
+          if (-not $env:ANDROID_KEYSTORE_BASE64) {
+            throw "ANDROID_KEYSTORE_BASE64 secret is required for publish workflow"
+          }
+          $semver = "${{ steps.ver.outputs.semver }}"
+          $appVer = "${{ steps.ver.outputs.app_version }}"
+          # ZKey.csproj signs with the key store that ZKEY_KEYSTORE names.
+          $env:ZKEY_KEYSTORE = Join-Path $env:RUNNER_TEMP "zkey-release.keystore"
+          [IO.File]::WriteAllBytes($env:ZKEY_KEYSTORE, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+          dotnet publish src/ZKey/ZKey.csproj `
+            -c Release -f net11.0-android -r android-arm64 `
+            "-p:Version=$semver" `
+            "-p:ApplicationDisplayVersion=$semver" `
+            "-p:ApplicationVersion=$appVer"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Resolve APK and copy without -Signed
+        id: apk
+        shell: pwsh
+        run: |
+          $base = "src/ZKey/bin/Release/net11.0-android"
+          $found = @(Get-ChildItem -Path $base -Recurse -Filter "com.cysharp.zkey-Signed.apk" -File -ErrorAction SilentlyContinue)
+          if ($found.Count -eq 0) { throw "Signed APK not found under $base" }
+          $pick = $found | Where-Object { $_.FullName -match '[\\/]publish[\\/]' } | Select-Object -First 1
+          if (-not $pick) { $pick = $found[0] }
+          $out = Join-Path $env:GITHUB_WORKSPACE "com.cysharp.zkey.apk"
+          Copy-Item -LiteralPath $pick.FullName -Destination $out -Force
+          Write-Host "Release asset: $out (from $($pick.FullName))"
+          "release_apk=$out" >> $env:GITHUB_OUTPUT
+
+      - name: Download the zenz model
+        id: model
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE $env:ZENZ_MODEL_NAME
+          curl.exe --fail --location --silent --show-error --retry 3 --output $out $env:ZENZ_MODEL_URL
+          if ($LASTEXITCODE -ne 0) { throw "Downloading the zenz model failed" }
+          $hash = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:ZENZ_MODEL_SHA256) { throw "The zenz model is not the expected file: SHA-256 $hash" }
+          Write-Host "Release asset: $out ($((Get-Item -LiteralPath $out).Length) bytes)"
+          "release_model=$out" >> $env:GITHUB_OUTPUT
+
+      - name: Create GitHub Release and git tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag_v }}"
+          $apk = "${{ steps.apk.outputs.release_apk }}"
+          $model = "${{ steps.model.outputs.release_model }}"
+          # The model is CC BY-SA 4.0: the release that carries it names its author and license.
+          $notes = Join-Path $env:RUNNER_TEMP "notes.md"
+          @(
+            "``com.cysharp.zkey.apk`` is the app."
+            ""
+            "``$($env:ZENZ_MODEL_NAME)`` is optional: live conversion, typo correction and candidate reranking need it. Save it to the device and choose it in ZKey under ""Zenz model"". It is [zenz-v3.5-xsmall](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf) by Miwa Keita, redistributed unchanged under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)."
+            ""
+          ) | Set-Content -LiteralPath $notes -Encoding utf8
+          gh release create $tag $apk $model --title $tag --target "${{ github.sha }}" --notes-file $notes --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

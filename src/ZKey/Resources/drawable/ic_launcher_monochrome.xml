@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer (Android 13+): only the shape counts, so the Z is a hole in the key. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path
+      android:fillColor="#FFFFFF"
+      android:fillType="evenOdd"
+      android:pathData="M39.5,29h29a10.5,10.5 0 0 1 10.5,10.5v29a10.5,10.5 0 0 1 -10.5,10.5h-29a10.5,10.5 0 0 1 -10.5,-10.5v-29a10.5,10.5 0 0 1 10.5,-10.5zM42,42h24v6l-16.3,12h16.3v6h-24v-6l16.3,-12h-16.3z" />
+</vector>

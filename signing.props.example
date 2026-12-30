@@ -1,0 +1,14 @@
+<!--
+  Copy to signing.props (which git ignores) and point it at the release key. The key and its
+  password stay outside the repository. A password can be given as file:<path> (the first
+  line of that file) or env:<variable>.
+
+  On a build machine set ZKEY_KEYSTORE (path of the key store) and ZKEY_KEYSTORE_PASSWORD
+  instead; no file is needed there.
+-->
+<Project>
+  <PropertyGroup>
+    <ZKeyKeyStore>C:\path\to\zkey-release.keystore</ZKeyKeyStore>
+    <ZKeyKeyStorePassword>file:C:\path\to\zkey-release.password.txt</ZKeyKeyStorePassword>
+  </PropertyGroup>
+</Project>

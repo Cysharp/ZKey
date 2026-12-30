@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_tagline">QWERTY 日本語キーボード</string>
+  <string name="version_format">バージョン {0}</string>
+  <string name="cancel">キャンセル</string>
+  <string name="ok">OK</string>
+  <string name="save">保存</string>
+  <string name="delete">削除</string>
+  <string name="failed_format">失敗しました: {0}</string>
+  <string name="no_file_picker">この端末にはファイルを選ぶアプリがありません</string>
+
+  <string name="section_setup">セットアップ</string>
+  <string name="setup_enable_title">ZKey を有効にする</string>
+  <string name="setup_enable_summary">システムのキーボード設定で ZKey をオンにします</string>
+  <string name="setup_enable_done">有効になっています</string>
+  <string name="setup_select_title">ZKey に切り替える</string>
+  <string name="setup_select_summary">入力に使うキーボードとして ZKey を選びます</string>
+  <string name="setup_select_done">現在のキーボードは ZKey です</string>
+
+  <string name="section_try">試し打ち</string>
+  <string name="try_hint">ここに入力して試せます</string>
+  <string name="try_clear">クリア</string>
+
+  <string name="section_conversion">変換</string>
+  <string name="live_title">Zenz を使ったライブ変換</string>
+  <string name="live_summary">スペースを押さなくても、入力しながら漢字に変換します</string>
+  <string name="typo_title">Zenz を使ったタイポ補正</string>
+  <string name="typo_summary">打ち間違いと思われる入力を補正します</string>
+  <string name="marks_title">句読点で確定</string>
+  <string name="marks_summary">、。！？ を入力すると変換中の文を確定します</string>
+  <string name="rerank_title">Zenz を使った候補の並べ替え</string>
+  <string name="rerank_summary">前の文に合う候補を先頭に表示します</string>
+  <string name="undo_title">Backspace で確定を取り消す</string>
+  <string name="undo_summary">確定直後の Backspace で変換前の状態に戻します</string>
+  <string name="setup_model_title">Zenz モデルを導入する</string>
+  <string name="setup_model_summary">任意 · ライブ変換、タイポ補正、候補の並べ替えに使います</string>
+  <string name="setup_model_done">導入済みです</string>
+  <string name="model_required">Zenz モデルが必要です · タップして導入</string>
+  <string name="model_dialog_message">ZKey の GitHub Releases にある {0} を端末に保存してから、そのファイルを選択してください。</string>
+  <string name="model_choose">ファイルを選択</string>
+
+  <string name="section_model">Zenz モデル</string>
+  <string name="model_installed">導入済み · {0}</string>
+  <string name="model_missing">未導入 · タップしてファイルを選択</string>
+  <string name="model_importing">コピー中…</string>
+  <string name="model_footer">ZKey の GitHub Releases にある {0} を端末に保存してから、ここで選択してください。モデルの配布元は Hugging Face の {1} です。</string>
+  <string name="model_replace">別のファイルに置き換える</string>
+  <string name="model_invalid">GGUF 形式のモデルファイルではありません</string>
+  <string name="model_done">モデルを導入しました</string>
+  <string name="model_deleted">モデルを削除しました</string>
+  <string name="model_delete_message">Zenz モデルを削除しますか？もう一度導入するまで、Zenz を使う機能は働きません。</string>
+
+  <string name="section_dictionary">辞書と学習</string>
+  <string name="dictionary_title">ユーザー辞書</string>
+  <string name="dictionary_summary">単語の登録、インポートとエクスポート</string>
+  <string name="forget_title">学習データを消去</string>
+  <string name="forget_summary">入力から学習した内容を削除します</string>
+  <string name="forget_message">入力から学習した内容をすべて削除しますか？この操作は取り消せません。</string>
+  <string name="forget_done">学習データを削除しました</string>
+
+  <string name="section_hardware">物理キーボードのショートカット</string>
+  <string name="shortcut_mode">日本語 / 英数の切り替え</string>
+  <string name="shortcut_keys">画面キーボードの表示</string>
+  <string name="shortcut_clipboard">クリップボード履歴</string>
+
+  <string name="section_about">このアプリについて</string>
+  <string name="diagnostics_title">診断ツール</string>
+  <string name="diagnostics_summary">エンジンの動作テストとベンチマーク</string>
+  <string name="diag_mozc">Mozc 動作テスト</string>
+  <string name="diag_zenz">Zenz ベンチマーク</string>
+  <string name="diag_private_hint">学習しないよう求める入力欄</string>
+
+  <string name="dict_default_name">マイ辞書</string>
+  <string name="dict_count_format">{0} 語</string>
+  <string name="dict_describe_format">{0}（{1} 語）</string>
+  <string name="dict_enabled">この辞書を使う</string>
+  <string name="dict_search_hint">読み・単語で検索</string>
+  <string name="dict_add">単語を追加</string>
+  <string name="dict_empty">単語がありません</string>
+  <string name="dict_new">新しい辞書…</string>
+  <string name="dict_new_title">新しい辞書</string>
+  <string name="dict_rename">名前を変更</string>
+  <string name="dict_import">ファイルからインポート…</string>
+  <string name="dict_export">ファイルにエクスポート…</string>
+  <string name="dict_delete">辞書を削除</string>
+  <string name="dict_name_hint">名前</string>
+  <string name="dict_delete_message">「{0}」と登録されている {1} 語を削除しますか？この操作は取り消せません。</string>
+  <string name="dict_importing">インポート中…</string>
+  <string name="word_edit">単語を編集</string>
+  <string name="word_reading_hint">読み（ひらがな。綴りの場合は英字）</string>
+  <string name="word_hint">単語</string>
+  <string name="word_comment_hint">コメント（任意）</string>
+  <string name="word_invalid">読みはひらがな（綴りの場合は a〜z）で入力してください。読みと単語は省略できません</string>
+  <string name="import_result">追加 {0} 件、登録済み {1} 件、スキップ {2} 件</string>
+  <string name="export_result">{0} 語をエクスポートしました</string>
+
+  <string name="licenses_title">オープンソース ライセンス</string>
+  <string name="licenses_summary">Mozc、ZenzInfer、.NET など</string>
+  <string name="licenses_not_included">{0} · アプリには含まれません</string>
+</resources>

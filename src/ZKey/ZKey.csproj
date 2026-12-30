@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>com.cysharp.zkey</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <!--
+      arm64 is for devices, x64 for the emulator. A release is published with -r android-arm64
+      and then carries that half only.
+    -->
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
+
+    <!--
+      Native AOT is the baseline for this app. The workload only switches the runtime to
+      NativeAOT for optimized builds (Release); Debug builds run on CoreCLR.
+      Always measure and ship with -c Release.
+    -->
+    <PublishAot>true</PublishAot>
+
+    <!-- The ZenzInfer binding talks to its C API through pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ZKey.Core\ZKey.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    Mozc engine: prebuilt libmozc.so plus the OSS data set (Assets/mozc.data).
+    See native/PROVENANCE.md for where the binaries came from.
+    native/<abi>/libmozc.so and java/**/*.java are picked up by the SDK's default globs.
+  -->
+  <ItemGroup>
+    <ProguardConfiguration Include="proguard.cfg" />
+  </ItemGroup>
+
+  <!--
+    ZenzInfer is a submodule (external/ZenzInfer). Its C# binding is compiled from there as it
+    is; native/<abi>/libzenzinfer.so is built from the same commit by
+    native/build-zenzinfer.ps1 and committed.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\external\ZenzInfer\bindings\csharp\ZenzInfer\*.cs" LinkBase="Zenz\ZenzInfer" />
+  </ItemGroup>
+  <Target Name="CheckZenzInferSubmodule" BeforeTargets="CoreCompile" Condition="!Exists('..\..\external\ZenzInfer\bindings\csharp\ZenzInfer\ZenzEngine.cs')">
+    <Error Text="external/ZenzInfer is empty. Run: git submodule update --init" />
+  </Target>
+
+  <!--
+    The signing key. It is not in the repository: signing.props at the repository root (not
+    committed; signing.props.example shows it) or the environment of a build machine says
+    where it is. Every configuration is signed with it, so that a Debug build installs over
+    a Release build. Without it the APK gets the Android debug key and is not to be given
+    to anybody: a build signed with the real key cannot be installed over it later.
+  -->
+  <Import Project="..\..\signing.props" Condition="Exists('..\..\signing.props')" />
+  <PropertyGroup Condition="'$(ZKeyKeyStore)' == '' and '$(ZKEY_KEYSTORE)' != ''">
+    <ZKeyKeyStore>$(ZKEY_KEYSTORE)</ZKeyKeyStore>
+    <ZKeyKeyStorePassword>env:ZKEY_KEYSTORE_PASSWORD</ZKeyKeyStorePassword>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(ZKeyKeyStore)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(ZKeyKeyStore)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>zkey</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>$(ZKeyKeyStorePassword)</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>$(ZKeyKeyStorePassword)</AndroidSigningKeyPass>
+  </PropertyGroup>
+  <Target Name="WarnAboutDebugKey" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(ZKeyKeyStore)' == ''">
+    <Warning Text="ZKey: no signing key (signing.props or ZKEY_KEYSTORE). This APK is signed with the Android debug key and is not for distribution." />
+  </Target>
+</Project>

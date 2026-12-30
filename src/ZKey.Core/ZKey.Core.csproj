@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What the keyboard does that needs no Android: romaji and the slips of the finger, the
+    user dictionaries, the clipboard history, the wire format Mozc speaks. It is a library
+    of its own so that tests/ZKey.Tests can run it on the PC.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>ZKey</RootNamespace>
+    <!-- The app is compiled ahead of time: the analyzers say here what would not survive it. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZKey" />
+    <InternalsVisibleTo Include="ZKey.Tests" />
+  </ItemGroup>
+
+</Project>

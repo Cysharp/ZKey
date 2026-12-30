@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">ZKey</string>
+  <string name="ime_name">ZKey</string>
+  <string name="subtype_qwerty">QWERTY</string>
+
+  <!-- Placeholders are {0}, {1}: the texts go through string.Format. -->
+  <string name="app_tagline">QWERTY Japanese keyboard</string>
+  <string name="version_format">Version {0}</string>
+  <string name="cancel">Cancel</string>
+  <string name="ok">OK</string>
+  <string name="save">Save</string>
+  <string name="delete">Delete</string>
+  <string name="failed_format">Failed: {0}</string>
+  <string name="no_file_picker">This device has no file picker</string>
+
+  <string name="section_setup">Setup</string>
+  <string name="setup_enable_title">Enable ZKey</string>
+  <string name="setup_enable_summary">Turn ZKey on in the system\'s keyboard settings</string>
+  <string name="setup_enable_done">Enabled</string>
+  <string name="setup_select_title">Switch to ZKey</string>
+  <string name="setup_select_summary">Choose ZKey as the keyboard to type with</string>
+  <string name="setup_select_done">ZKey is the current keyboard</string>
+
+  <string name="section_try">Try it</string>
+  <string name="try_hint">Type here to try the keyboard</string>
+  <string name="try_clear">Clear</string>
+
+  <string name="section_conversion">Conversion</string>
+  <string name="live_title">Live conversion with Zenz</string>
+  <string name="live_summary">Converts to kanji as you type, without the space bar</string>
+  <string name="typo_title">Typo correction with Zenz</string>
+  <string name="typo_summary">Puts right what looks like a slip of the finger</string>
+  <string name="marks_title">Commit on punctuation</string>
+  <string name="marks_summary">、。！？ commit the sentence being converted</string>
+  <string name="rerank_title">Candidate reranking with Zenz</string>
+  <string name="rerank_summary">Moves the candidate that fits the text before it to the front</string>
+  <string name="undo_title">Undo a commit with Backspace</string>
+  <string name="undo_summary">Backspace right after a commit brings the composition back</string>
+  <string name="setup_model_title">Add the Zenz model</string>
+  <string name="setup_model_summary">Optional · For live conversion, typo correction and reranking</string>
+  <string name="setup_model_done">Installed</string>
+  <string name="model_required">Needs the Zenz model · Tap to add it</string>
+  <string name="model_dialog_message">Save {0} from ZKey\'s GitHub Releases to this device, then choose that file.</string>
+  <string name="model_choose">Choose file</string>
+
+  <string name="section_model">Zenz model</string>
+  <string name="model_installed">Installed · {0}</string>
+  <string name="model_missing">Not installed · Tap to choose the file</string>
+  <string name="model_importing">Copying…</string>
+  <string name="model_footer">Save {0} from ZKey\'s GitHub Releases to this device, then choose it here. The model comes from {1} on Hugging Face.</string>
+  <string name="model_replace">Replace with another file</string>
+  <string name="model_invalid">This is not a GGUF model file</string>
+  <string name="model_done">Model installed</string>
+  <string name="model_deleted">Model deleted</string>
+  <string name="model_delete_message">Delete the Zenz model? The features that use Zenz stop working until it is installed again.</string>
+
+  <string name="section_dictionary">Dictionary and learning</string>
+  <string name="dictionary_title">User dictionary</string>
+  <string name="dictionary_summary">Add words, import and export</string>
+  <string name="forget_title">Clear learned data</string>
+  <string name="forget_summary">Deletes what the keyboard has learned from your typing</string>
+  <string name="forget_message">Delete everything the keyboard has learned from your typing? This cannot be undone.</string>
+  <string name="forget_done">Learned data deleted</string>
+
+  <string name="section_hardware">Physical keyboard shortcuts</string>
+  <string name="shortcut_mode">Japanese / English</string>
+  <string name="shortcut_keys">On-screen keyboard</string>
+  <string name="shortcut_clipboard">Clipboard history</string>
+
+  <string name="section_about">About</string>
+  <string name="diagnostics_title">Diagnostic tools</string>
+  <string name="diagnostics_summary">Engine test and benchmark</string>
+  <string name="diag_mozc">Mozc engine test</string>
+  <string name="diag_zenz">Zenz benchmark</string>
+  <string name="diag_private_hint">A field that asks the keyboard not to learn</string>
+
+  <string name="dict_default_name">My words</string>
+  <string name="dict_count_format">{0} words</string>
+  <string name="dict_describe_format">{0} ({1} words)</string>
+  <string name="dict_enabled">Use this dictionary</string>
+  <string name="dict_search_hint">Search reading or word</string>
+  <string name="dict_add">Add word</string>
+  <string name="dict_empty">No words</string>
+  <string name="dict_new">New dictionary…</string>
+  <string name="dict_new_title">New dictionary</string>
+  <string name="dict_rename">Rename</string>
+  <string name="dict_import">Import from file…</string>
+  <string name="dict_export">Export to file…</string>
+  <string name="dict_delete">Delete dictionary</string>
+  <string name="dict_name_hint">Name</string>
+  <string name="dict_delete_message">Delete “{0}” and its {1} words? This cannot be undone.</string>
+  <string name="dict_importing">Importing…</string>
+  <string name="word_edit">Edit word</string>
+  <string name="word_reading_hint">Reading (hiragana, or letters for a spelling)</string>
+  <string name="word_hint">Word</string>
+  <string name="word_comment_hint">Comment (optional)</string>
+  <string name="word_invalid">The reading must be hiragana (letters a-z for a spelling), and neither field may be empty</string>
+  <string name="import_result">Added {0}, already there {1}, skipped {2}</string>
+  <string name="export_result">Exported {0} words</string>
+
+  <string name="licenses_title">Open-source licenses</string>
+  <string name="licenses_summary">Mozc, ZenzInfer, .NET and others</string>
+  <string name="licenses_not_included">{0} · Not included in the app</string>
+</resources>

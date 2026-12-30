@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ZKey.Core/ZKey.Core.csproj" />
+    <Project Path="src/ZKey/ZKey.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ZKey.Tests/ZKey.Tests.csproj" />
+  </Folder>
+</Solution>
