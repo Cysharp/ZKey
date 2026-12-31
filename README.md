@@ -6,7 +6,8 @@
 English | [Japanese](README.ja.md)
 
 A Japanese keyboard (IME) for Android that types on QWERTY only: no flick input, no 12-key
-layout. Written in C# on .NET 11 and compiled with Native AOT.
+layout. Written in C# on .NET 11 and compiled with Native AOT. A Bluetooth keyboard is fully
+supported too: the candidates then come up in a list next to the cursor, as they do on a PC.
 
 Conversion is done by [Mozc](https://github.com/google/mozc). With the optional
 [zenz](https://huggingface.co/Miwa-Keita/zenz-v3.5-xsmall-gguf) model, run on the device by
