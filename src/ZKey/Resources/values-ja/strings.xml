@@ -63,6 +63,10 @@
   <string name="touch_hold_space">スペースバーを長押し</string>
   <string name="touch_swipe_space">スペースバーをフリック</string>
   <string name="touch_hold_symbols">記号キーを長押し</string>
+  <string name="shortcut_caps">大文字に固定</string>
+  <string name="touch_double_shift">Shift を2回タップ</string>
+  <string name="shortcut_delete_words">単語ごとに削除</string>
+  <string name="touch_slide_backspace">削除キーを長押しして左へ</string>
   <string name="shortcut_close">キーボードを閉じる</string>
   <string name="touch_swipe_down">下にスワイプ</string>
 

@@ -69,6 +69,10 @@ public sealed class Key(KeyKind kind, string label, float weight = 1f)
 // - hold the space bar: it becomes a slider that moves the cursor
 // - hold the symbols key: open the clipboard history
 // - swipe sideways on the space bar: switch between Japanese and Latin input
+// - tap shift twice: it stays set until it is tapped again
+// - hold Backspace: its row becomes a slider, and sliding the key to the left marks word
+//   after word for deletion; sliding back lets them go again, and lifting the finger
+//   deletes what is marked
 // - swipe down anywhere: close the keyboard
 public sealed class QwertyView : View
 {
@@ -99,9 +103,8 @@ public sealed class QwertyView : View
     const float ShadowBlurDp = 1.5f;
     const float ShadowOffsetDp = 1f;
     const float SidePaddingDp = 3f;
-    const int RepeatDelayMs = 400;
-    const int RepeatIntervalMs = 50;
-    // Holding a key this long opens its alternates, or turns the space bar into a cursor slider.
+    // Holding a key this long opens its alternates, or turns the space bar or Backspace
+    // into a slider.
     const int HoldMs = 300;
     const float SlideStepDp = 10f;
     // Lines are coarser than characters, and a sideways slide must not drift across them.
@@ -109,6 +112,13 @@ public sealed class QwertyView : View
     const float SwitchSwipeDp = 30f;
     const float DismissSwipeDp = 50f;
     const int DismissSwipeMs = 350;
+    // A second tap on shift this soon after the first locks it.
+    const int ShiftLockMs = 400;
+    // The delete slide reaches one word further with every step to the left.
+    const float DeleteSlideStepDp = 14f;
+    // The slider's track, and the part of it the key has passed, in the accent color.
+    const int DeleteTrackAlpha = 40;
+    const int DeleteSweptAlpha = 70;
     const float PopupHeightDp = 40f;
     const float PopupMinCellDp = 40f;
     const int DimmedLabelAlpha = 70;
@@ -157,9 +167,7 @@ public sealed class QwertyView : View
     readonly Android.Graphics.Path slideMark = new();
     readonly RectF popupBounds = new();
     readonly RectF popupCell = new();
-    readonly Action repeatAction;
     readonly Action holdAction;
-    Key? repeating;
 
     // The pointer being watched for a hold, or -1. Only the newest finger is: an earlier
     // one is committed as soon as another lands.
@@ -177,15 +185,40 @@ public sealed class QwertyView : View
     int popupIndex;
     bool popupLeftward;
 
+    // Delete slide: the pointer that holds Backspace (or -1), its key and row, how many
+    // words there are to reach, how many are reached, where the finger was when the key
+    // became a slider, and where it is.
+    int deletePointer = -1;
+    Key? deleteKey;
+    Key[]? deleteRow;
+    int deleteMax;
+    int deleteIndex;
+    float deleteAnchorX;
+    float deleteX;
+    readonly RectF deleteTrack = new();
+    readonly RectF deleteThumb = new();
+
     int layer;
     bool shifted;
+    // Shift was tapped twice: it stays set until it is tapped again.
+    bool shiftLocked;
+    long shiftTapTime;
     bool japanese;
     bool learningDisabled;
     int bottomInset;
 
     public Action<Key>? KeyCommitted { get; set; }
 
-    // One step of the space-bar slide: -1 for left, +1 for right.
+    // Backspace was held. Answers how many words a slide from it can reach: 0 when there
+    // is nothing to slide over, and the key then stays an ordinary key.
+    public Func<int>? DeleteSlideStarted { get; set; }
+
+    // The slide now reaches this many words; 0 is none.
+    public Action<int>? DeleteSlideMoved { get; set; }
+
+    // The slide is over: true deletes what it reached, false leaves it.
+    public Action<bool>? DeleteSlideEnded { get; set; }
+
     // One step of the space-bar slide: (-1, 0) left, (1, 0) right, (0, -1) up, (0, 1) down.
     public Action<int, int>? CursorMoved { get; set; }
 
@@ -218,7 +251,6 @@ public sealed class QwertyView : View
         smallTextPaint.TextSize = 15f * density;
         hintPaint.TextSize = 10f * density;
         layers = CreateLayers();
-        repeatAction = Repeat;
         holdAction = OnHold;
     }
 
@@ -347,14 +379,21 @@ public sealed class QwertyView : View
         Invalidate();
     }
 
-    // Back to the letters layer, e.g. when a new field gets focus.
-    public void ResetLayer() => SetLayer(LayerLetters);
+    // Back to the letters layer in lower case, e.g. when a new field gets focus.
+    public void ResetLayer()
+    {
+        SetLayer(LayerLetters);
+        if (!shifted) return;
+        SetShifted(false);
+        Invalidate();
+    }
 
     void SetLayer(int value)
     {
         if (layer == value) return;
         layer = value;
-        if (shifted) SetShifted(false);
+        // A locked shift is still there after a visit to the symbols.
+        if (shifted && !shiftLocked) SetShifted(false);
         Invalidate();
     }
 
@@ -453,13 +492,16 @@ public sealed class QwertyView : View
         var hintInset = 4f * density;
 
         // While sliding the keys do nothing; fade their labels to show it.
-        var labelAlpha = sliding ? DimmedLabelAlpha : 255;
-        SetColor(hintPaint, theme.Text, sliding ? DimmedLabelAlpha / 2 : SecondaryAlpha);
+        var labelAlpha = Dimmed ? DimmedLabelAlpha : 255;
+        SetColor(hintPaint, theme.Text, Dimmed ? DimmedLabelAlpha / 2 : SecondaryAlpha);
 
         foreach (var row in Rows)
         {
             foreach (var key in row)
             {
+                // The slider is in their place.
+                if (InDeleteTrack(row, key)) continue;
+
                 keyPaint.Color = ColorFor(key);
                 canvas.DrawRoundRect(key.Bounds, radius, radius, keyPaint);
 
@@ -489,6 +531,7 @@ public sealed class QwertyView : View
                     SetColor(textPaint, labelColor, labelAlpha);
                     canvas.DrawText(label, key.Bounds.CenterX(), key.Bounds.CenterY() - textOffset, textPaint);
                 }
+                if (key.Kind == KeyKind.Shift && shiftLocked) DrawShiftLock(canvas, key.Bounds);
 
                 var alternates = AlternatesFor(key);
                 if (alternates.Length > 0)
@@ -499,7 +542,62 @@ public sealed class QwertyView : View
             }
         }
 
+        if (deletePointer >= 0) DrawDeleteSlide(canvas, radius, textOffset);
         if (popupKey is not null) DrawPopup(canvas, radius, textOffset);
+    }
+
+    // A slide is on, of the space bar or from Backspace: the keys do nothing meanwhile.
+    bool Dimmed => sliding || deletePointer >= 0;
+
+    // A bar under the arrow: shift is locked.
+    void DrawShiftLock(Canvas canvas, RectF bounds)
+    {
+        var halfWidth = 6f * density;
+        var top = bounds.CenterY() + 11f * density;
+        flatPaint.Color = theme.OnAccent;
+        canvas.DrawRoundRect(bounds.CenterX() - halfWidth, top, bounds.CenterX() + halfWidth, top + 2f * density, density, density, flatPaint);
+    }
+
+    // The keys the slider replaces: Backspace's row, or the half of it Backspace is on.
+    bool InDeleteTrack(Key[] row, Key key) => row == deleteRow && (!split || key.Right == deleteKey!.Right);
+
+    // The track in place of the row, a mark for every word within reach, and Backspace
+    // under the finger.
+    void DrawDeleteSlide(Canvas canvas, float radius, float textOffset)
+    {
+        var key = deleteKey!;
+        var step = DeleteSlideStepDp * density;
+        // The key follows the finger as far as the track goes.
+        var moved = deleteX - deleteAnchorX;
+        var left = Math.Clamp(key.Bounds.Left + moved, deleteTrack.Left, key.Bounds.Left);
+        deleteThumb.Set(left, key.Bounds.Top, left + key.Bounds.Width(), key.Bounds.Bottom);
+
+        keyPaint.Color = theme.FunctionKey;
+        canvas.DrawRoundRect(deleteTrack, radius, radius, keyPaint);
+        SetColor(flatPaint, theme.Accent, DeleteTrackAlpha);
+        canvas.DrawRoundRect(deleteTrack, radius, radius, flatPaint);
+        // What the key has passed.
+        SetColor(flatPaint, theme.Accent, DeleteSweptAlpha);
+        canvas.DrawRoundRect(deleteThumb.Left, deleteTrack.Top, deleteTrack.Right, deleteTrack.Bottom, radius, radius, flatPaint);
+
+        // A mark for every word: it is reached when the key's left edge gets there, so
+        // the marks still in sight are the words left to reach.
+        var halfWidth = 0.75f * density;
+        var cy = deleteTrack.CenterY();
+        for (var word = 1; word <= deleteMax; word++)
+        {
+            var x = key.Bounds.Left - word * step;
+            if (x < deleteTrack.Left + radius) break;
+            var halfHeight = (word % 5 == 0 ? 7f : 4f) * density;
+            if (word <= deleteIndex) SetColor(flatPaint, theme.Accent, 255);
+            else SetColor(flatPaint, theme.Text, SecondaryAlpha);
+            canvas.DrawRoundRect(x - halfWidth, cy - halfHeight, x + halfWidth, cy + halfHeight, halfWidth, halfWidth, flatPaint);
+        }
+
+        keyPaint.Color = theme.Accent;
+        canvas.DrawRoundRect(deleteThumb, radius, radius, keyPaint);
+        SetColor(textPaint, theme.OnAccent, 255);
+        canvas.DrawText(key.Label, deleteThumb.CenterX(), deleteThumb.CenterY() - textOffset, textPaint);
     }
 
     // A tiny clipboard where the other keys show their long-press character.
@@ -511,7 +609,7 @@ public sealed class QwertyView : View
         var top = bounds.Top + inset + density;
         var corner = 1.5f * density;
 
-        SetColor(hintIconPaint, theme.Text, sliding ? DimmedLabelAlpha / 2 : SecondaryAlpha);
+        SetColor(hintIconPaint, theme.Text, Dimmed ? DimmedLabelAlpha / 2 : SecondaryAlpha);
         hintIconPaint.SetStyle(Paint.Style.Stroke);
         canvas.DrawRoundRect(left, top + density, left + width, top + height, corner, corner, hintIconPaint);
         hintIconPaint.SetStyle(Paint.Style.Fill);
@@ -664,8 +762,7 @@ public sealed class QwertyView : View
                     downTime[id] = e.EventTime;
                     if (key is not null)
                     {
-                        if (key.Kind == KeyKind.Backspace) StartRepeat(key);
-                        if (key.Kind == KeyKind.Space || key.OpensClipboard || AlternatesFor(key).Length > 0) ArmHold(id, key, x, downY[id]);
+                        if (key.Kind is KeyKind.Space or KeyKind.Backspace || key.OpensClipboard || AlternatesFor(key).Length > 0) ArmHold(id, key, x, downY[id]);
                     }
                 }
                 Invalidate();
@@ -698,6 +795,12 @@ public sealed class QwertyView : View
         if (id >= MaxPointers) return false;
         var key = pressed[id];
         if (key is null) return false;
+
+        if (id == deletePointer)
+        {
+            TrackDeleteSlide(x);
+            return false;
+        }
 
         if (id == holdPointer)
         {
@@ -738,6 +841,53 @@ public sealed class QwertyView : View
         return false;
     }
 
+    // Backspace was held: its row becomes the slider, if there is something to slide over.
+    void StartDeleteSlide(int pointerId, Key key, float x)
+    {
+        var max = DeleteSlideStarted?.Invoke() ?? 0;
+        if (max <= 0) return;
+
+        deletePointer = pointerId;
+        deleteKey = key;
+        deleteRow = Rows.First(row => Array.IndexOf(row, key) >= 0);
+        deleteMax = max;
+        deleteIndex = 0;
+        // Steps are counted from where the finger is now, not from where it landed.
+        deleteAnchorX = x;
+
+        var left = key.Bounds.Left;
+        foreach (var other in deleteRow)
+        {
+            if (InDeleteTrack(deleteRow, other)) left = Math.Min(left, other.Bounds.Left);
+        }
+        deleteTrack.Set(left, key.Bounds.Top, key.Bounds.Right, key.Bounds.Bottom);
+        TrackDeleteSlide(x);
+    }
+
+    // No word is reached where the slide starts, and none to the right of that.
+    void TrackDeleteSlide(float x)
+    {
+        deleteX = x;
+        var travelled = deleteAnchorX - x;
+        var index = travelled <= 0f ? 0 : Math.Min(deleteMax, (int)(travelled / (DeleteSlideStepDp * density)));
+        if (index != deleteIndex)
+        {
+            deleteIndex = index;
+            DeleteSlideMoved?.Invoke(index);
+        }
+        Invalidate();
+    }
+
+    void EndDeleteSlide(bool apply)
+    {
+        if (deletePointer < 0) return;
+        deletePointer = -1;
+        deleteKey = null;
+        deleteRow = null;
+        DeleteSlideEnded?.Invoke(apply);
+        Invalidate();
+    }
+
     void CommitAll()
     {
         for (var i = 0; i < MaxPointers; i++) Commit(i);
@@ -748,6 +898,13 @@ public sealed class QwertyView : View
         var key = pressed[pointerId];
         if (key is null) return;
         pressed[pointerId] = null;
+
+        if (pointerId == deletePointer)
+        {
+            // The slide deletes what it reached. The key itself deletes nothing after it.
+            EndDeleteSlide(true);
+            return;
+        }
 
         if (pointerId == holdPointer)
         {
@@ -767,53 +924,36 @@ public sealed class QwertyView : View
         switch (key.Kind)
         {
             case KeyKind.Shift:
-                SetShifted(!shifted);
+                TapShift();
                 return;
             case KeyKind.Layer:
                 SetLayer(key.TargetLayer);
-                return;
-            case KeyKind.Backspace:
-                // Already fired on touch down and by the repeat timer.
-                StopRepeat();
                 return;
         }
 
         KeyCommitted?.Invoke(key);
 
-        // Shift is one-shot: it drops after the next letter.
-        if (shifted && key.Kind == KeyKind.Character) SetShifted(false);
+        // Shift is one-shot unless locked: it drops after the next letter.
+        if (shifted && !shiftLocked && key.Kind == KeyKind.Character) SetShifted(false);
+    }
+
+    // One tap sets shift for the next letter, a second one right after it locks it, and a
+    // tap on a shift that is set in either way clears it.
+    void TapShift()
+    {
+        var now = SystemClock.UptimeMillis();
+        if (shifted && !shiftLocked && now - shiftTapTime <= ShiftLockMs) shiftLocked = true;
+        else SetShifted(!shifted);
+        shiftTapTime = now;
     }
 
     // Drops every touch without typing anything.
     void CancelAll()
     {
-        StopRepeat();
+        EndDeleteSlide(false);
         EndHold();
         Array.Clear(pressed);
         Invalidate();
-    }
-
-    // Backspace acts on touch down and repeats while held.
-    void StartRepeat(Key key)
-    {
-        StopRepeat();
-        repeating = key;
-        KeyCommitted?.Invoke(key);
-        PostDelayed(repeatAction, RepeatDelayMs);
-    }
-
-    void Repeat()
-    {
-        if (repeating is null) return;
-        KeyCommitted?.Invoke(repeating);
-        PostDelayed(repeatAction, RepeatIntervalMs);
-    }
-
-    void StopRepeat()
-    {
-        if (repeating is null) return;
-        repeating = null;
-        RemoveCallbacks(repeatAction);
     }
 
     void ArmHold(int pointerId, Key key, float x, float y)
@@ -829,6 +969,16 @@ public sealed class QwertyView : View
     void OnHold()
     {
         if (holdPointer < 0 || holdKey is null || sliding || popupKey is not null) return;
+
+        if (holdKey.Kind == KeyKind.Backspace)
+        {
+            // The slide keeps track of its finger itself. With nothing to slide over the
+            // key stays an ordinary key: releasing it deletes one character.
+            var (pointer, key, x) = (holdPointer, holdKey, slideX);
+            EndHold();
+            StartDeleteSlide(pointer, key, x);
+            return;
+        }
 
         if (holdKey.OpensClipboard)
         {
@@ -926,6 +1076,7 @@ public sealed class QwertyView : View
     void SetShifted(bool value)
     {
         shifted = value;
+        if (!value) shiftLocked = false;
         foreach (var row in layers[LayerLetters])
         {
             foreach (var key in row)

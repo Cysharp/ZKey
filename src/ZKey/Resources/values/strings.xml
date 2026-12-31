@@ -68,6 +68,10 @@
   <string name="touch_hold_space">Hold the space bar</string>
   <string name="touch_swipe_space">Swipe the space bar sideways</string>
   <string name="touch_hold_symbols">Hold the symbols key</string>
+  <string name="shortcut_caps">Lock capitals</string>
+  <string name="touch_double_shift">Tap shift twice</string>
+  <string name="shortcut_delete_words">Delete word by word</string>
+  <string name="touch_slide_backspace">Hold Backspace and slide</string>
   <string name="shortcut_close">Close the keyboard</string>
   <string name="touch_swipe_down">Swipe down</string>
 

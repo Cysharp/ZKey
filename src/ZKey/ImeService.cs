@@ -143,6 +143,22 @@ public sealed class ImeService : InputMethodService
     // some time after it was sent.
     const int ArrowTimeoutMs = 150;
     const int MaxQueuedArrows = 64;
+
+    // The slide from a held Backspace that deletes word by word: how far back in the text
+    // it can reach.
+    const int DeleteSlideReach = 1000;
+    // The slide in progress: the text it can reach, where that text ends in the field, how
+    // many characters each step deletes, and the step it is at.
+    sealed class DeleteSlideState(string text, int end, int[] stops)
+    {
+        public string Text { get; } = text;
+        public int End { get; } = end;
+        public int[] Stops { get; } = stops;
+        public int Index { get; set; }
+    }
+    DeleteSlideState? deleteSlide;
+    // Where the editor last said the cursor is, or -1.
+    int reportedCursor = -1;
     readonly Queue<Keycode> arrows = new();
     readonly Action sendNextArrow;
     bool arrowInFlight;
@@ -419,6 +435,9 @@ public sealed class ImeService : InputMethodService
         {
             KeyCommitted = OnKeyCommitted,
             CursorMoved = OnCursorMoved,
+            DeleteSlideStarted = OnDeleteSlideStarted,
+            DeleteSlideMoved = OnDeleteSlideMoved,
+            DeleteSlideEnded = OnDeleteSlideEnded,
             ModeSwitchRequested = OnModeSwitchRequested,
             DismissRequested = () => RequestHideSelf(HideSoftInputFlags.None),
             ClipboardRequested = OpenClipPanel,
@@ -1070,6 +1089,8 @@ public sealed class ImeService : InputMethodService
 
         arrows.Clear();
         arrowInFlight = false;
+        deleteSlide = null;
+        reportedCursor = attribute?.InitialSelEnd ?? -1;
 
         // A restart in the same field can leave our composing region behind. Close it, or the
         // next composition would overwrite that text.
@@ -1135,6 +1156,7 @@ public sealed class ImeService : InputMethodService
         // The framework finishes the composing text itself here; only Mozc needs to forget it.
         base.OnFinishInputView(finishingInput);
         keysShown = false;
+        deleteSlide = null;
         ResetComposition();
         CloseClipPanel();
         UpdateFloat();
@@ -1143,6 +1165,7 @@ public sealed class ImeService : InputMethodService
     public override void OnUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd)
     {
         base.OnUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
+        reportedCursor = newSelEnd;
 
         // The editor has moved the cursor for the arrow key in flight.
         if (arrowInFlight)
@@ -1494,6 +1517,95 @@ public sealed class ImeService : InputMethodService
                 SendKeyChar('\n');
                 break;
         }
+    }
+
+    // Backspace was held. Answers how many words a slide from it can reach, or 0: inside a
+    // composition Backspace is Mozc's, and some editors do not say enough.
+    int OnDeleteSlideStarted()
+    {
+        deleteSlide = null;
+        if (Composing) return 0;
+
+        var connection = CurrentInputConnection;
+        if (connection is null || !string.IsNullOrEmpty(connection.GetSelectedText(0))) return 0;
+
+        var end = CursorOffset(connection);
+        var text = connection.GetTextBeforeCursor(DeleteSlideReach, 0);
+        if (end < 0 || text is null) return 0;
+        // The reach may end in the middle of a character.
+        if (text.Length > 0 && char.IsLowSurrogate(text[0])) text = text[1..];
+
+        var breaks = WordBreaks(text);
+        // Without the words the one step there is would take everything.
+        if (breaks.Count == 0) return 0;
+        var stops = DeleteSlide.Stops(text, breaks);
+        if (stops.Length < 2) return 0;
+
+        // Whatever comes of the slide, the commit before it stands.
+        lastCommit = null;
+        deleteSlide = new DeleteSlideState(text, end, stops);
+        return stops.Length - 1;
+    }
+
+    // The words the slide has reached are shown selected: every editor can show that.
+    void OnDeleteSlideMoved(int index)
+    {
+        if (deleteSlide is not { } slide) return;
+        slide.Index = Math.Clamp(index, 0, slide.Stops.Length - 1);
+        CurrentInputConnection?.SetSelection(slide.End - slide.Stops[slide.Index], slide.End);
+    }
+
+    void OnDeleteSlideEnded(bool apply)
+    {
+        var slide = deleteSlide;
+        deleteSlide = null;
+        var connection = CurrentInputConnection;
+        if (slide is null || connection is null) return;
+
+        var count = slide.Stops[slide.Index];
+        if (!apply || count == 0)
+        {
+            connection.SetSelection(slide.End, slide.End);
+            return;
+        }
+
+        // Only what the slide showed as marked goes: nothing when the text is no longer
+        // what it was read as.
+        var marked = slide.Text[^count..];
+        if (connection.GetSelectedText(0) == marked)
+        {
+            connection.CommitText("", 1);
+        }
+        else
+        {
+            // An editor that does not tell what is selected.
+            connection.SetSelection(slide.End, slide.End);
+            if (connection.GetTextBeforeCursor(count, 0) != marked) return;
+            connection.DeleteSurroundingText(count, 0);
+        }
+
+        // What Mozc knows of the text before the cursor is gone with it.
+        if (!Composing) ResetComposition();
+    }
+
+    // Where the cursor is in the field's text, or -1 when the editor does not say.
+    int CursorOffset(IInputConnection connection)
+    {
+        var extracted = connection.GetExtractedText(new ExtractedTextRequest(), 0);
+        return extracted is { SelectionEnd: >= 0 } ? extracted.StartOffset + extracted.SelectionEnd : reportedCursor;
+    }
+
+    // The word boundaries of the text as the platform sees them: it has a dictionary for
+    // Japanese, which has no blanks to go by.
+    static List<int> WordBreaks(string text)
+    {
+        var breaks = new List<int>();
+        using var iterator = Android.Icu.Text.BreakIterator.WordInstance;
+        if (iterator is null) return breaks;
+
+        iterator.SetText(text);
+        for (var position = iterator.First(); position != Android.Icu.Text.BreakIterator.Done; position = iterator.Next()) breaks.Add(position);
+        return breaks;
     }
 
     // One step of the space-bar slide gesture: dx is -1 (left) or +1 (right), dy is -1 (up)
