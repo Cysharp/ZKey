@@ -21,5 +21,21 @@ public static class DeleteSlide
         return [.. stops];
     }
 
+    // The same for the text after the cursor, where the slide deletes forwards: how many
+    // characters each step deletes, counted from the start of the text. Blanks go with
+    // the word before them here, so no step ends right before one.
+    public static int[] StopsAfter(string text, IEnumerable<int> breaks)
+    {
+        var stops = new List<int> { 0 };
+        foreach (var position in breaks.Append(text.Length).Where(p => p > 0 && p <= text.Length).Distinct().Order())
+        {
+            if (position < text.Length && IsBlank(text[position])) continue;
+            // Never between the two halves of one character.
+            if (position < text.Length && char.IsLowSurrogate(text[position]) && char.IsHighSurrogate(text[position - 1])) continue;
+            stops.Add(position);
+        }
+        return [.. stops];
+    }
+
     static bool IsBlank(char c) => c is ' ' or '\t' or '\u00A0' or '\u3000';
 }

@@ -66,13 +66,16 @@ public sealed class Key(KeyKind kind, string label, float weight = 1f)
 //
 // Gestures:
 // - hold a key with alternates: a popup opens, slide to choose, release to type it
-// - hold the space bar: it becomes a slider that moves the cursor
+// - hold the space bar: it becomes a slider that moves the cursor, and the two edges of
+//   the keyboard are the start and the end of the line
 // - hold the symbols key: open the clipboard history
 // - swipe sideways on the space bar: switch between Japanese and Latin input
 // - tap shift twice: it stays set until it is tapped again
 // - hold Backspace: its row becomes a slider, and sliding the key to the left marks word
 //   after word for deletion; sliding back lets them go again, and lifting the finger
-//   deletes what is marked
+//   deletes what is marked. Text with more words than the slider is long gets a slider
+//   on the rows above too: each row up takes all the words of the rows below it. With
+//   text after the cursor the row below is a slider as well, for the words after it
 // - swipe down anywhere: close the keyboard
 public sealed class QwertyView : View
 {
@@ -109,6 +112,13 @@ public sealed class QwertyView : View
     const float SlideStepDp = 10f;
     // Lines are coarser than characters, and a sideways slide must not drift across them.
     const float SlideLineStepDp = 22f;
+    // The space-bar slide this close to an edge of the keyboard is at the end of the line,
+    // and has to come this far back out before it can go there again.
+    const float SlideEdgeDp = 18f;
+    const float SlideEdgeSlackDp = 12f;
+    // The edges, while the slide is on: a strip in the accent color, faint until reached.
+    const float SlideEdgeWidthDp = 3f;
+    const int SlideEdgeAlpha = 90;
     const float SwitchSwipeDp = 30f;
     const float DismissSwipeDp = 50f;
     const int DismissSwipeMs = 350;
@@ -116,6 +126,9 @@ public sealed class QwertyView : View
     const int ShiftLockMs = 400;
     // The delete slide reaches one word further with every step to the left.
     const float DeleteSlideStepDp = 14f;
+    // The finger has to be this far into another row for the slide to move there, so that
+    // it does not flicker between two rows.
+    const float DeleteLineSlackDp = 5f;
     // The slider's track, and the part of it the key has passed, in the accent color.
     const int DeleteTrackAlpha = 40;
     const int DeleteSweptAlpha = 70;
@@ -179,6 +192,8 @@ public sealed class QwertyView : View
     float slideY;
     float slideAnchorX;
     float slideAnchorY;
+    // The edge the space-bar slide is at: -1 the left one, 1 the right one, 0 neither.
+    int slideEdge;
     // Alternates popup; popupKey is null while it is closed.
     Key? popupKey;
     KeyAlternate[] popupAlternates = [];
@@ -190,9 +205,20 @@ public sealed class QwertyView : View
     // became a slider, and where it is.
     int deletePointer = -1;
     Key? deleteKey;
-    Key[]? deleteRow;
+    // The row Backspace is on. The slider's lines are counted upwards from it.
+    int deleteRowIndex;
     int deleteMax;
     int deleteIndex;
+    // How many words a line holds, how many lines there are above Backspace's own, and
+    // the one the finger is on. Line -1 is the row below, for the words after the cursor:
+    // deleteLowest is -1 when there is one, and deleteIndex is negative on it.
+    int deletePerLine;
+    int deleteLines;
+    int deleteLine;
+    int deleteAfterMax;
+    int deleteLowest;
+    // Whether the font has the sign of the key that deletes forwards.
+    bool? forwardDeleteSign;
     float deleteAnchorX;
     float deleteX;
     readonly RectF deleteTrack = new();
@@ -209,11 +235,13 @@ public sealed class QwertyView : View
 
     public Action<Key>? KeyCommitted { get; set; }
 
-    // Backspace was held. Answers how many words a slide from it can reach: 0 when there
-    // is nothing to slide over, and the key then stays an ordinary key.
-    public Func<int>? DeleteSlideStarted { get; set; }
+    // Backspace was held. Answers how many words a slide from it can reach, before the
+    // cursor and after it: 0 and 0 when there is nothing to slide over, and the key then
+    // stays an ordinary key.
+    public Func<(int Before, int After)>? DeleteSlideStarted { get; set; }
 
-    // The slide now reaches this many words; 0 is none.
+    // The slide now reaches this many words before the cursor, or, when negative, that
+    // many after it; 0 is none.
     public Action<int>? DeleteSlideMoved { get; set; }
 
     // The slide is over: true deletes what it reached, false leaves it.
@@ -221,6 +249,9 @@ public sealed class QwertyView : View
 
     // One step of the space-bar slide: (-1, 0) left, (1, 0) right, (0, -1) up, (0, 1) down.
     public Action<int, int>? CursorMoved { get; set; }
+
+    // The space-bar slide reached an edge of the keyboard: -1 the start of the line, 1 its end.
+    public Action<int>? LineEdgeReached { get; set; }
 
     // Sideways swipe on the space bar.
     public Action? ModeSwitchRequested { get; set; }
@@ -495,12 +526,12 @@ public sealed class QwertyView : View
         var labelAlpha = Dimmed ? DimmedLabelAlpha : 255;
         SetColor(hintPaint, theme.Text, Dimmed ? DimmedLabelAlpha / 2 : SecondaryAlpha);
 
-        foreach (var row in Rows)
+        for (var rowIndex = 0; rowIndex < Rows.Length; rowIndex++)
         {
-            foreach (var key in row)
+            foreach (var key in Rows[rowIndex])
             {
                 // The slider is in their place.
-                if (InDeleteTrack(row, key)) continue;
+                if (InDeleteTrack(rowIndex, key)) continue;
 
                 keyPaint.Color = ColorFor(key);
                 canvas.DrawRoundRect(key.Bounds, radius, radius, keyPaint);
@@ -543,6 +574,7 @@ public sealed class QwertyView : View
         }
 
         if (deletePointer >= 0) DrawDeleteSlide(canvas, radius, textOffset);
+        if (sliding) DrawSlideEdges(canvas);
         if (popupKey is not null) DrawPopup(canvas, radius, textOffset);
     }
 
@@ -558,11 +590,18 @@ public sealed class QwertyView : View
         canvas.DrawRoundRect(bounds.CenterX() - halfWidth, top, bounds.CenterX() + halfWidth, top + 2f * density, density, density, flatPaint);
     }
 
-    // The keys the slider replaces: Backspace's row, or the half of it Backspace is on.
-    bool InDeleteTrack(Key[] row, Key key) => row == deleteRow && (!split || key.Right == deleteKey!.Right);
+    // The keys the slider replaces: Backspace's row and the rows its lines are on, or the
+    // half of them Backspace is on.
+    bool InDeleteTrack(int rowIndex, Key key) =>
+        deletePointer >= 0 && rowIndex <= deleteRowIndex - deleteLowest && rowIndex >= deleteRowIndex - deleteLines && (!split || key.Right == deleteKey!.Right);
 
-    // The track in place of the row, a mark for every word within reach, and Backspace
-    // under the finger.
+    // The row a line of the slider is on.
+    RectF DeleteLineBounds(int line) => Rows[deleteRowIndex - line][0].Bounds;
+
+    // A track in place of each row, a mark for every word within reach, and Backspace
+    // under the finger. The lines are read like text turned over: from the right, and
+    // from Backspace's row upwards. The row below is apart from them: its marks are the
+    // words after the cursor.
     void DrawDeleteSlide(Canvas canvas, float radius, float textOffset)
     {
         var key = deleteKey!;
@@ -570,34 +609,59 @@ public sealed class QwertyView : View
         // The key follows the finger as far as the track goes.
         var moved = deleteX - deleteAnchorX;
         var left = Math.Clamp(key.Bounds.Left + moved, deleteTrack.Left, key.Bounds.Left);
-        deleteThumb.Set(left, key.Bounds.Top, left + key.Bounds.Width(), key.Bounds.Bottom);
-
-        keyPaint.Color = theme.FunctionKey;
-        canvas.DrawRoundRect(deleteTrack, radius, radius, keyPaint);
-        SetColor(flatPaint, theme.Accent, DeleteTrackAlpha);
-        canvas.DrawRoundRect(deleteTrack, radius, radius, flatPaint);
-        // What the key has passed.
-        SetColor(flatPaint, theme.Accent, DeleteSweptAlpha);
-        canvas.DrawRoundRect(deleteThumb.Left, deleteTrack.Top, deleteTrack.Right, deleteTrack.Bottom, radius, radius, flatPaint);
-
-        // A mark for every word: it is reached when the key's left edge gets there, so
-        // the marks still in sight are the words left to reach.
         var halfWidth = 0.75f * density;
-        var cy = deleteTrack.CenterY();
-        for (var word = 1; word <= deleteMax; word++)
+
+        for (var line = deleteLowest; line <= deleteLines; line++)
         {
-            var x = key.Bounds.Left - word * step;
-            if (x < deleteTrack.Left + radius) break;
-            var halfHeight = (word % 5 == 0 ? 7f : 4f) * density;
-            if (word <= deleteIndex) SetColor(flatPaint, theme.Accent, 255);
-            else SetColor(flatPaint, theme.Text, SecondaryAlpha);
-            canvas.DrawRoundRect(x - halfWidth, cy - halfHeight, x + halfWidth, cy + halfHeight, halfWidth, halfWidth, flatPaint);
+            var bounds = DeleteLineBounds(line);
+            keyPaint.Color = theme.FunctionKey;
+            canvas.DrawRoundRect(deleteTrack.Left, bounds.Top, deleteTrack.Right, bounds.Bottom, radius, radius, keyPaint);
+            SetColor(flatPaint, theme.Accent, DeleteTrackAlpha);
+            canvas.DrawRoundRect(deleteTrack.Left, bounds.Top, deleteTrack.Right, bounds.Bottom, radius, radius, flatPaint);
+            // What the key has passed: all of the lines below its own.
+            if (line == deleteLine || (line >= 0 && line < deleteLine))
+            {
+                SetColor(flatPaint, theme.Accent, DeleteSweptAlpha);
+                canvas.DrawRoundRect(line < deleteLine ? deleteTrack.Left : left, bounds.Top, deleteTrack.Right, bounds.Bottom, radius, radius, flatPaint);
+            }
+
+            // A mark for every word: it is reached when the key's left edge gets there, so
+            // the marks still in sight are the words left to reach.
+            var words = line < 0 ? deleteAfterMax : Math.Min(deletePerLine, deleteMax - line * deletePerLine);
+            var reached = line < 0 ? -deleteIndex : deleteIndex - line * deletePerLine;
+            var cy = bounds.CenterY();
+            for (var word = 1; word <= words; word++)
+            {
+                var x = key.Bounds.Left - word * step;
+                var halfHeight = (word % 5 == 0 ? 7f : 4f) * density;
+                if (word <= reached) SetColor(flatPaint, theme.Accent, 255);
+                else SetColor(flatPaint, theme.Text, SecondaryAlpha);
+                canvas.DrawRoundRect(x - halfWidth, cy - halfHeight, x + halfWidth, cy + halfHeight, halfWidth, halfWidth, flatPaint);
+            }
         }
 
+        var own = DeleteLineBounds(deleteLine);
+        deleteThumb.Set(left, own.Top, left + key.Bounds.Width(), own.Bottom);
         keyPaint.Color = theme.Accent;
         canvas.DrawRoundRect(deleteThumb, radius, radius, keyPaint);
         SetColor(textPaint, theme.OnAccent, 255);
-        canvas.DrawText(key.Label, deleteThumb.CenterX(), deleteThumb.CenterY() - textOffset, textPaint);
+        // On the row below the key deletes forwards, and says so where the font can.
+        var forwards = deleteLine < 0 && (forwardDeleteSign ??= textPaint.HasGlyph(ForwardDeleteSign));
+        canvas.DrawText(forwards ? ForwardDeleteSign : key.Label, deleteThumb.CenterX(), deleteThumb.CenterY() - textOffset, textPaint);
+    }
+
+    const string ForwardDeleteSign = "\u2326";
+
+    // The two edges of the keyboard, which the space-bar slide takes for the ends of the line.
+    void DrawSlideEdges(Canvas canvas)
+    {
+        var width = SlideEdgeWidthDp * density;
+        var top = Rows[0][0].Bounds.Top;
+        var bottom = Rows[^1][0].Bounds.Bottom;
+        SetColor(flatPaint, theme.Accent, slideEdge < 0 ? 255 : SlideEdgeAlpha);
+        canvas.DrawRoundRect(0f, top, width, bottom, width / 2f, width / 2f, flatPaint);
+        SetColor(flatPaint, theme.Accent, slideEdge > 0 ? 255 : SlideEdgeAlpha);
+        canvas.DrawRoundRect(Width - width, top, Width, bottom, width / 2f, width / 2f, flatPaint);
     }
 
     // A tiny clipboard where the other keys show their long-press character.
@@ -798,7 +862,7 @@ public sealed class QwertyView : View
 
         if (id == deletePointer)
         {
-            TrackDeleteSlide(x);
+            TrackDeleteSlide(x, y);
             return false;
         }
 
@@ -842,34 +906,56 @@ public sealed class QwertyView : View
     }
 
     // Backspace was held: its row becomes the slider, if there is something to slide over.
-    void StartDeleteSlide(int pointerId, Key key, float x)
+    void StartDeleteSlide(int pointerId, Key key, float x, float y)
     {
-        var max = DeleteSlideStarted?.Invoke() ?? 0;
-        if (max <= 0) return;
+        var (max, after) = DeleteSlideStarted?.Invoke() ?? default;
+        var rowIndex = Array.FindIndex(Rows, row => Array.IndexOf(row, key) >= 0);
+        // The words after the cursor need a row below to be on.
+        if (rowIndex + 1 >= Rows.Length) after = 0;
+        if (max <= 0 && after <= 0) return;
 
         deletePointer = pointerId;
         deleteKey = key;
-        deleteRow = Rows.First(row => Array.IndexOf(row, key) >= 0);
-        deleteMax = max;
+        deleteRowIndex = rowIndex;
+        deleteMax = Math.Max(0, max);
         deleteIndex = 0;
+        deleteLine = 0;
+        deleteLines = 0;
+        deleteLowest = 0;
         // Steps are counted from where the finger is now, not from where it landed.
         deleteAnchorX = x;
 
         var left = key.Bounds.Left;
-        foreach (var other in deleteRow)
+        foreach (var other in Rows[deleteRowIndex])
         {
-            if (InDeleteTrack(deleteRow, other)) left = Math.Min(left, other.Bounds.Left);
+            if (InDeleteTrack(deleteRowIndex, other)) left = Math.Min(left, other.Bounds.Left);
         }
         deleteTrack.Set(left, key.Bounds.Top, key.Bounds.Right, key.Bounds.Bottom);
-        TrackDeleteSlide(x);
+
+        // A line holds the words the key passes on its way to the end of the track. Words
+        // beyond that are on the lines above, as far as there are rows for them.
+        var step = DeleteSlideStepDp * density;
+        deletePerLine = Math.Max(1, (int)((key.Bounds.Left - left - KeyRadiusDp * density) / step));
+        deleteLines = deleteMax == 0 ? 0 : Math.Min(deleteRowIndex, (deleteMax - 1) / deletePerLine);
+        // There is one row below at most, so after the cursor the slide has one line.
+        deleteAfterMax = Math.Min(Math.Max(0, after), deletePerLine);
+        deleteLowest = deleteAfterMax > 0 ? -1 : 0;
+        TrackDeleteSlide(x, y);
     }
 
-    // No word is reached where the slide starts, and none to the right of that.
-    void TrackDeleteSlide(float x)
+    // No word is reached where the slide starts, and none to the right of that. A line
+    // above Backspace's own starts from all the words of the lines below it; the row below
+    // counts the words after the cursor instead.
+    void TrackDeleteSlide(float x, float y)
     {
         deleteX = x;
+        var slack = DeleteLineSlackDp * density;
+        while (deleteLine < deleteLines && y <= DeleteLineEdge(deleteLine + 1) - slack) deleteLine++;
+        while (deleteLine > deleteLowest && y >= DeleteLineEdge(deleteLine) + slack) deleteLine--;
+
         var travelled = deleteAnchorX - x;
-        var index = travelled <= 0f ? 0 : Math.Min(deleteMax, (int)(travelled / (DeleteSlideStepDp * density)));
+        var steps = travelled <= 0f ? 0 : Math.Min(deletePerLine, (int)(travelled / (DeleteSlideStepDp * density)));
+        var index = deleteLine < 0 ? -Math.Min(deleteAfterMax, steps) : Math.Min(deleteMax, deleteLine * deletePerLine + steps);
         if (index != deleteIndex)
         {
             deleteIndex = index;
@@ -878,12 +964,16 @@ public sealed class QwertyView : View
         Invalidate();
     }
 
+    // Where a line meets the one below it: half way between the two rows.
+    float DeleteLineEdge(int line) => (DeleteLineBounds(line).Bottom + DeleteLineBounds(line - 1).Top) / 2f;
+
     void EndDeleteSlide(bool apply)
     {
         if (deletePointer < 0) return;
         deletePointer = -1;
         deleteKey = null;
-        deleteRow = null;
+        deleteLines = 0;
+        deleteLowest = 0;
         DeleteSlideEnded?.Invoke(apply);
         Invalidate();
     }
@@ -974,9 +1064,9 @@ public sealed class QwertyView : View
         {
             // The slide keeps track of its finger itself. With nothing to slide over the
             // key stays an ordinary key: releasing it deletes one character.
-            var (pointer, key, x) = (holdPointer, holdKey, slideX);
+            var (pointer, key, x, y) = (holdPointer, holdKey, slideX, slideY);
             EndHold();
-            StartDeleteSlide(pointer, key, x);
+            StartDeleteSlide(pointer, key, x, y);
             return;
         }
 
@@ -992,6 +1082,7 @@ public sealed class QwertyView : View
         if (holdKey.Kind == KeyKind.Space)
         {
             sliding = true;
+            slideEdge = 0;
             // Steps are counted from where the finger is now, not from where it landed.
             slideAnchorX = slideX;
             slideAnchorY = slideY;
@@ -1017,6 +1108,27 @@ public sealed class QwertyView : View
     // The two axes are counted independently, so the finger can go around a corner.
     void TrackSlide(float x, float y)
     {
+        // An edge of the keyboard is the end of the line, once for every time the finger
+        // gets there. Nothing is counted sideways until it is well away from it again.
+        var edge = SlideEdgeDp * density;
+        var side = x <= edge ? -1 : x >= Width - edge ? 1 : 0;
+        if (side != 0 && side != slideEdge)
+        {
+            slideEdge = side;
+            LineEdgeReached?.Invoke(side);
+            Invalidate();
+        }
+        else if (slideEdge != 0)
+        {
+            var slack = SlideEdgeSlackDp * density;
+            if (x > edge + slack && x < Width - edge - slack)
+            {
+                slideEdge = 0;
+                Invalidate();
+            }
+        }
+        if (slideEdge != 0) slideAnchorX = x;
+
         var step = SlideStepDp * density;
         while (x - slideAnchorX >= step)
         {

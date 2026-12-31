@@ -147,13 +147,16 @@ public sealed class ImeService : InputMethodService
     // The slide from a held Backspace that deletes word by word: how far back in the text
     // it can reach.
     const int DeleteSlideReach = 1000;
-    // The slide in progress: the text it can reach, where that text ends in the field, how
-    // many characters each step deletes, and the step it is at.
-    sealed class DeleteSlideState(string text, int end, int[] stops)
+    // The slide in progress: the text it can reach before the cursor and after it, where
+    // the cursor is in the field, how many characters each step deletes on either side,
+    // and the step it is at: negative for a step after the cursor.
+    sealed class DeleteSlideState(string text, string after, int end, int[] stops, int[] afterStops)
     {
         public string Text { get; } = text;
+        public string After { get; } = after;
         public int End { get; } = end;
         public int[] Stops { get; } = stops;
+        public int[] AfterStops { get; } = afterStops;
         public int Index { get; set; }
     }
     DeleteSlideState? deleteSlide;
@@ -435,6 +438,7 @@ public sealed class ImeService : InputMethodService
         {
             KeyCommitted = OnKeyCommitted,
             CursorMoved = OnCursorMoved,
+            LineEdgeReached = OnLineEdgeReached,
             DeleteSlideStarted = OnDeleteSlideStarted,
             DeleteSlideMoved = OnDeleteSlideMoved,
             DeleteSlideEnded = OnDeleteSlideEnded,
@@ -1519,40 +1523,47 @@ public sealed class ImeService : InputMethodService
         }
     }
 
-    // Backspace was held. Answers how many words a slide from it can reach, or 0: inside a
-    // composition Backspace is Mozc's, and some editors do not say enough.
-    int OnDeleteSlideStarted()
+    // Backspace was held. Answers how many words a slide from it can reach before the
+    // cursor and after it, or none: inside a composition Backspace is Mozc's, and some
+    // editors do not say enough.
+    (int Before, int After) OnDeleteSlideStarted()
     {
         deleteSlide = null;
-        if (Composing) return 0;
+        if (Composing) return default;
 
         var connection = CurrentInputConnection;
-        if (connection is null || !string.IsNullOrEmpty(connection.GetSelectedText(0))) return 0;
+        if (connection is null || !string.IsNullOrEmpty(connection.GetSelectedText(0))) return default;
 
         var end = CursorOffset(connection);
-        var text = connection.GetTextBeforeCursor(DeleteSlideReach, 0);
-        if (end < 0 || text is null) return 0;
+        if (end < 0) return default;
+        var text = connection.GetTextBeforeCursor(DeleteSlideReach, 0) ?? "";
+        var after = connection.GetTextAfterCursor(DeleteSlideReach, 0) ?? "";
         // The reach may end in the middle of a character.
         if (text.Length > 0 && char.IsLowSurrogate(text[0])) text = text[1..];
+        if (after.Length > 0 && char.IsHighSurrogate(after[^1])) after = after[..^1];
 
-        var breaks = WordBreaks(text);
         // Without the words the one step there is would take everything.
-        if (breaks.Count == 0) return 0;
-        var stops = DeleteSlide.Stops(text, breaks);
-        if (stops.Length < 2) return 0;
+        var breaks = WordBreaks(text);
+        var stops = breaks.Count == 0 ? [0] : DeleteSlide.Stops(text, breaks);
+        var afterBreaks = WordBreaks(after);
+        var afterStops = afterBreaks.Count == 0 ? [0] : DeleteSlide.StopsAfter(after, afterBreaks);
+        if (stops.Length < 2 && afterStops.Length < 2) return default;
 
         // Whatever comes of the slide, the commit before it stands.
         lastCommit = null;
-        deleteSlide = new DeleteSlideState(text, end, stops);
-        return stops.Length - 1;
+        deleteSlide = new DeleteSlideState(text, after, end, stops, afterStops);
+        return (stops.Length - 1, afterStops.Length - 1);
     }
 
-    // The words the slide has reached are shown selected: every editor can show that.
+    // The words the slide has reached are shown selected: every editor can show that. The
+    // selection is made from the cursor outwards, so that its moving edge is the one the
+    // slide moves: a field too narrow for its text scrolls to keep that edge in sight.
     void OnDeleteSlideMoved(int index)
     {
         if (deleteSlide is not { } slide) return;
-        slide.Index = Math.Clamp(index, 0, slide.Stops.Length - 1);
-        CurrentInputConnection?.SetSelection(slide.End - slide.Stops[slide.Index], slide.End);
+        slide.Index = Math.Clamp(index, 1 - slide.AfterStops.Length, slide.Stops.Length - 1);
+        var edge = slide.Index < 0 ? slide.End + slide.AfterStops[-slide.Index] : slide.End - slide.Stops[slide.Index];
+        CurrentInputConnection?.SetSelection(slide.End, edge);
     }
 
     void OnDeleteSlideEnded(bool apply)
@@ -1562,7 +1573,8 @@ public sealed class ImeService : InputMethodService
         var connection = CurrentInputConnection;
         if (slide is null || connection is null) return;
 
-        var count = slide.Stops[slide.Index];
+        var forwards = slide.Index < 0;
+        var count = forwards ? slide.AfterStops[-slide.Index] : slide.Stops[slide.Index];
         if (!apply || count == 0)
         {
             connection.SetSelection(slide.End, slide.End);
@@ -1571,7 +1583,7 @@ public sealed class ImeService : InputMethodService
 
         // Only what the slide showed as marked goes: nothing when the text is no longer
         // what it was read as.
-        var marked = slide.Text[^count..];
+        var marked = forwards ? slide.After[..count] : slide.Text[^count..];
         if (connection.GetSelectedText(0) == marked)
         {
             connection.CommitText("", 1);
@@ -1580,8 +1592,8 @@ public sealed class ImeService : InputMethodService
         {
             // An editor that does not tell what is selected.
             connection.SetSelection(slide.End, slide.End);
-            if (connection.GetTextBeforeCursor(count, 0) != marked) return;
-            connection.DeleteSurroundingText(count, 0);
+            if ((forwards ? connection.GetTextAfterCursor(count, 0) : connection.GetTextBeforeCursor(count, 0)) != marked) return;
+            connection.DeleteSurroundingText(forwards ? 0 : count, forwards ? count : 0);
         }
 
         // What Mozc knows of the text before the cursor is gone with it.
@@ -1631,6 +1643,26 @@ public sealed class ImeService : InputMethodService
         SendNextArrow();
     }
 
+    // The space-bar slide reached an edge of the keyboard: the cursor goes to the start
+    // (-1) or the end (1) of its line.
+    void OnLineEdgeReached(int side)
+    {
+        VerifyComposition();
+
+        if (Composing && session is not null)
+        {
+            // As the same keys of a hardware keyboard: the ends of the composition while
+            // typing, the first or the last segment during conversion.
+            Apply(session.SendKey(side < 0 ? MozcSpecialKey.Home : MozcSpecialKey.End));
+            return;
+        }
+
+        // The steps sideways that are still waiting led here: this replaces them.
+        if (arrows.All(keycode => keycode is Keycode.DpadLeft or Keycode.DpadRight)) arrows.Clear();
+        arrows.Enqueue(side < 0 ? Keycode.MoveHome : Keycode.MoveEnd);
+        SendNextArrow();
+    }
+
     void SendNextArrow()
     {
         while (arrows.Count > 0)
@@ -1650,7 +1682,7 @@ public sealed class ImeService : InputMethodService
             // An arrow key the editor cannot use (the cursor is already at that end of the
             // text) falls through to focus navigation and takes the focus to another field.
             var keycode = arrows.Dequeue();
-            var backward = keycode is Keycode.DpadLeft or Keycode.DpadUp;
+            var backward = keycode is Keycode.DpadLeft or Keycode.DpadUp or Keycode.MoveHome;
             var beyond = backward ? connection.GetTextBeforeCursor(1, 0) : connection.GetTextAfterCursor(1, 0);
             if (beyond is not null && beyond.Length == 0) continue;
 

@@ -61,6 +61,8 @@
   <string name="section_touch">画面キーボードのショートカット</string>
   <string name="shortcut_cursor">カーソル移動</string>
   <string name="touch_hold_space">スペースバーを長押し</string>
+  <string name="shortcut_line_ends">行頭・行末へ移動</string>
+  <string name="touch_slide_space_edge">スペースを長押しして端へ</string>
   <string name="touch_swipe_space">スペースバーをフリック</string>
   <string name="touch_hold_symbols">記号キーを長押し</string>
   <string name="shortcut_caps">大文字に固定</string>
