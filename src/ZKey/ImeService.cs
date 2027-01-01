@@ -219,7 +219,8 @@ public sealed class ImeService : InputMethodService
     // Typo correction, part of live conversion: when the kana typed so far look like a slip
     // of the finger (a letter that made no kana, a syllable zenz finds very unlikely), the
     // readings the slip could have come from are scored by zenz, and a clear winner is
-    // typed into Mozc in place of what was typed.
+    // typed into Mozc in place of what was typed. Only for the keys on the screen: what
+    // comes from a physical keyboard is taken as meant, and a correction is only offered.
     const string TypoLogTag = "ZenzTypo";
     readonly TypoCorrector typoCorrector = new();
     bool typoEnabled;
@@ -232,6 +233,18 @@ public sealed class ImeService : InputMethodService
     sealed record TypoOffer(string Text, string Reading, string Waiting);
     const int TypoOfferId = -1;
     TypoOffer? typoOffer;
+    // The last key typed into the composition came from a physical keyboard.
+    bool hardTyped;
+    // A correction made unasked can be taken back. The reading as it was typed and as it
+    // was corrected, up to where the last correction was made, and where the two begin to
+    // differ; and the whole composition as typed, which is offered as the first candidate
+    // while no other offer is.
+    (string Typed, string Meant, int From)? typoMade;
+    const int TypoUndoId = -5;
+    string? typoUndo;
+    // A correction was taken back: what is typed is what is meant, and nothing more is
+    // corrected or offered in this composition.
+    bool typoDeclined;
     // The reading the check last looked at, what it found, the whole reading as it was
     // probably meant (null: as typed), and zenz's conversion of that. The check is asked
     // again only when the reading changes.
@@ -1385,6 +1398,7 @@ public sealed class ImeService : InputMethodService
             {
                 DismissClipChip();
                 typed = (char)c;
+                hardTyped = true;
                 FinishSpelling(typed);
                 output = session.SendKey(typed);
             }
@@ -1474,6 +1488,7 @@ public sealed class ImeService : InputMethodService
                     // Printable ASCII goes through Mozc so digits and symbols can join a composition.
                     FinishSpelling(c);
                     typedKey = c;
+                    hardTyped = false;
                     Apply(session.SendKey(c));
                     CommitOnMark(c);
                 }
@@ -1831,6 +1846,9 @@ public sealed class ImeService : InputMethodService
         {
             case TypoOfferId:
                 AcceptTypoOffer();
+                break;
+            case TypoUndoId:
+                TakeBackCorrection();
                 break;
             case SpellingOfferId:
                 if (spellingOffer is { } text) CommitAs(text);
@@ -2191,12 +2209,13 @@ public sealed class ImeService : InputMethodService
 
     // Looks at what was just typed for a slip of the finger. With live conversion on, a
     // correction zenz is sure of is typed into Mozc in place of the slip, and Mozc's answer
-    // to that is returned. Any other correction becomes the offer in the candidate strip.
+    // to that is returned; what was typed is then the offer in the candidate strip. Any
+    // other correction becomes the offer itself.
     MozcOutput CorrectTypos(MozcOutput output)
     {
         if (!typoEnabled || zenz is null || session is null)
         {
-            typoOffer = null;
+            ForgetTypos();
             return output;
         }
 
@@ -2205,14 +2224,24 @@ public sealed class ImeService : InputMethodService
         if (text.Length == 0 || committed)
         {
             typoSuppressed = false;
+            typoDeclined = false;
             ForgetTypos();
         }
-        if (text.Length == 0) return output;
+        if (text.Length == 0 || typoDeclined) return output;
         // During conversion the offer made for the reading stays.
         if (output.FocusedCandidate >= 0 || output.Preedit.Any(s => s.Highlighted)) return output;
 
         typoOffer = null;
+        typoUndo = null;
         if (ToUtf16Offset(text, output.PreeditCursor) != text.Length) return output;
+
+        // What a correction was made in is still there: it can be taken back.
+        var shown = HalfWidthLetters(text);
+        if (typoMade is { } made)
+        {
+            if (shown.StartsWith(made.Meant, StringComparison.Ordinal)) typoUndo = made.Typed + shown[made.Meant.Length..];
+            else typoMade = null;
+        }
 
         // Only typing at the end adds to the reading. Anything else is the user's own edit.
         var length = LiveReadingLength(text);
@@ -2243,7 +2272,7 @@ public sealed class ImeService : InputMethodService
 
         // Unasked only when nothing else is on offer: the reading is then Mozc's own, and
         // the correction says where in it to retype.
-        if (typoFound is { Sure: true } correction && typoSettled is null && liveEnabled && !typoSuppressed && !spellingPending && appended && Romaji.ToKeys(correction.Tail) is [var retyping, ..])
+        if (typoFound is { Sure: true } correction && typoSettled is null && liveEnabled && !hardTyped && !typoSuppressed && !spellingPending && appended && Romaji.ToKeys(correction.Tail) is [var retyping, ..])
         {
             // Retype the end of the composition: Mozc then holds the corrected kana, and
             // the space bar, the candidates and what Mozc learns all follow.
@@ -2254,6 +2283,13 @@ public sealed class ImeService : InputMethodService
             var now = HalfWidthLetters(string.Concat(retyped.Preedit.Select(s => s.Value)));
             if (now != meant + waiting) Log.Warn(TypoLogTag, $"retyped {meant + waiting} but Mozc has {now}");
             else if (Log.IsLoggable(TypoLogTag, LogPriority.Debug)) Log.Debug(TypoLogTag, $"{reading} => {meant} (+{typoCorrector.Gain:F1}, {typoCorrector.Candidates} candidates, {typoCorrector.Steps} steps)");
+
+            // What was typed, also where an earlier correction had changed it.
+            var again = typoMade is { } earlier && reading.StartsWith(earlier.Meant, StringComparison.Ordinal) ? typoMade : null;
+            var typedReading = again is { } first ? first.Typed + reading[first.Meant.Length..] : reading;
+            var from = again is { } one ? Math.Min(one.From, correction.Start) : correction.Start;
+            typoMade = now == meant + waiting ? (typedReading, meant, from) : null;
+            typoUndo = typoMade is null ? null : typedReading + waiting;
             typoPending = null;
             typedKeysValid = false;
             return retyped;
@@ -2312,12 +2348,39 @@ public sealed class ImeService : InputMethodService
     void ForgetTypos()
     {
         typoOffer = null;
+        typoMade = null;
+        typoUndo = null;
         typoChecked = "";
         typoFound = null;
         typoMeant = null;
         typoPending = null;
         typoSettled = null;
         typoRetry = null;
+    }
+
+    // The composition as it was typed was picked from the strip: what the correction
+    // changed is typed into Mozc again the way it was, and the composition goes on from
+    // there. Only that part: the rest may hold what has no keys known here.
+    void TakeBackCorrection()
+    {
+        if (typoUndo is not { } typed || typoMade is not { } made || session is null) return;
+        if (Romaji.ToKeys(made.Typed[made.From..]) is not [var retyping, ..]) return;
+
+        // Out of a conversion first: back to the reading.
+        if (converting && session.SendKey(MozcSpecialKey.Escape).Preedit.Any(s => s.Highlighted)) return;
+
+        var output = session.SendKey(MozcSpecialKey.End);
+        for (var i = typed.Length - made.Typed.Length; i > 0; i--) output = session.SendKey(MozcSpecialKey.Left);
+        for (var i = made.Meant.Length - made.From; i > 0; i--) output = session.SendKey(MozcSpecialKey.Backspace);
+        foreach (var key in retyping.Keys) output = session.SendKey(key);
+        output = session.SendKey(MozcSpecialKey.End);
+
+        var now = HalfWidthLetters(string.Concat(output.Preedit.Select(s => s.Value)));
+        if (now != typed) Log.Warn(TypoLogTag, $"took back to {typed} but Mozc has {now}");
+        else if (Log.IsLoggable(TypoLogTag, LogPriority.Debug)) Log.Debug(TypoLogTag, $"taken back: {typed}");
+        ForgetTypos();
+        typoDeclined = true;
+        Apply(output);
     }
 
     // The offered correction was picked from the strip: it is committed in place of the
@@ -2360,6 +2423,7 @@ public sealed class ImeService : InputMethodService
         liveText = null;
         leftContext = null;
         typoSuppressed = false;
+        typoDeclined = false;
         ForgetTypos();
         ForgetKeys();
         ClearCandidates();
@@ -2795,8 +2859,9 @@ public sealed class ImeService : InputMethodService
     void DisplayCandidates(List<MozcCandidate> candidates, int focused)
     {
         // The offered correction goes in front of Mozc's own candidates.
-        // A spelling rather than a correction: the letters were typed on purpose.
-        var offered = spellingOffer is not null || typoOffer is not null;
+        // A spelling rather than a correction: the letters were typed on purpose. What was
+        // typed before a correction comes last: a new offer is about what is typed now.
+        var offered = spellingOffer is not null || typoOffer is not null || typoUndo is not null;
         if (spellingOffer is { } spelled)
         {
             candidates = [new MozcCandidate(SpellingOfferId, spelled, ""), .. candidates];
@@ -2805,6 +2870,11 @@ public sealed class ImeService : InputMethodService
         else if (typoOffer is { } offer)
         {
             candidates = [new MozcCandidate(TypoOfferId, offer.Text, ""), .. candidates];
+            if (focused >= 0) focused++;
+        }
+        else if (typoUndo is { } typed)
+        {
+            candidates = [new MozcCandidate(TypoUndoId, typed, ""), .. candidates];
             if (focused >= 0) focused++;
         }
         candidatesShown = candidates.Count > 0;
@@ -2857,6 +2927,7 @@ public sealed class ImeService : InputMethodService
     void ClearCandidates()
     {
         typoOffer = null;
+        typoUndo = null;
         spellingOffer = null;
         ShowCandidates([], -1);
     }
@@ -2871,6 +2942,7 @@ public sealed class ImeService : InputMethodService
         mozcText = "";
         liveText = null;
         typoSuppressed = false;
+        typoDeclined = false;
         ForgetTypos();
         ForgetKeys();
         leftContext = null;
