@@ -1681,10 +1681,15 @@ public sealed class ImeService : InputMethodService
 
             // An arrow key the editor cannot use (the cursor is already at that end of the
             // text) falls through to focus navigation and takes the focus to another field.
+            // A selection always has a use for it: it closes on that side, also when it
+            // reaches the end of the text there.
             var keycode = arrows.Dequeue();
-            var backward = keycode is Keycode.DpadLeft or Keycode.DpadUp or Keycode.MoveHome;
-            var beyond = backward ? connection.GetTextBeforeCursor(1, 0) : connection.GetTextAfterCursor(1, 0);
-            if (beyond is not null && beyond.Length == 0) continue;
+            if (string.IsNullOrEmpty(connection.GetSelectedText(0)))
+            {
+                var backward = keycode is Keycode.DpadLeft or Keycode.DpadUp or Keycode.MoveHome;
+                var beyond = backward ? connection.GetTextBeforeCursor(1, 0) : connection.GetTextAfterCursor(1, 0);
+                if (beyond is not null && beyond.Length == 0) continue;
+            }
 
             // Let the editor move its own cursor; it knows about grapheme clusters and lines.
             SendDownUpKeyEvents(keycode);
