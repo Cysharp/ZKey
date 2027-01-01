@@ -65,6 +65,8 @@
   <string name="touch_slide_space_edge">スペースを長押しして端へ</string>
   <string name="touch_swipe_space">スペースバーをフリック</string>
   <string name="touch_hold_symbols">記号キーを長押し</string>
+  <string name="shortcut_kana">ひらがな・カタカナで確定</string>
+  <string name="touch_hold_enter">Enter を長押し</string>
   <string name="shortcut_caps">大文字に固定</string>
   <string name="touch_double_shift">Shift を2回タップ</string>
   <string name="shortcut_delete_words">単語ごとに削除</string>

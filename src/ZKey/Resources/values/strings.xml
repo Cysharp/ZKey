@@ -70,6 +70,8 @@
   <string name="touch_slide_space_edge">Hold space, slide to an edge</string>
   <string name="touch_swipe_space">Swipe the space bar sideways</string>
   <string name="touch_hold_symbols">Hold the symbols key</string>
+  <string name="shortcut_kana">Commit as hiragana or katakana</string>
+  <string name="touch_hold_enter">Hold Enter</string>
   <string name="shortcut_caps">Lock capitals</string>
   <string name="touch_double_shift">Tap shift twice</string>
   <string name="shortcut_delete_words">Delete word by word</string>

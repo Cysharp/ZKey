@@ -61,6 +61,34 @@ public sealed class LearnedWordsTest : IDisposable
     }
 
     [Fact]
+    public void KanaAskedForAsTheyAreAreTheWordForTheirReading()
+    {
+        var learned = LearnedWords.Load(folder.Path);
+        learned.AddKana("ひと");
+
+        learned.Contains("ひと").ShouldBeTrue();
+        Collect(learned, "あのひとは").ShouldBe(["ひと"]);
+        LearnedWords.Load(folder.Path).Contains("ひと").ShouldBeTrue();
+
+        // Until another word is chosen for the reading.
+        learned.Add("ひと", "人");
+        Collect(learned, "あのひとは").ShouldBe(["人"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    // It would be found in every other reading.
+    [InlineData("は")]
+    public void KanaTooShortToSayAnythingAreNotLearned(string reading)
+    {
+        var learned = LearnedWords.Load(folder.Path);
+        learned.AddKana(reading);
+
+        Collect(learned, "きょうははれ").ShouldBeEmpty();
+        File.Exists(folder.File("learned.tsv")).ShouldBeFalse();
+    }
+
+    [Fact]
     public void CollectDoesNotListAWordTwice()
     {
         var learned = LearnedWords.Load(folder.Path);

@@ -51,7 +51,19 @@ public sealed class LearnedWords
     public void Add(string reading, string word)
     {
         if (reading.Length == 0 || word.Length == 0 || reading == word) return;
+        Put(reading, word);
+    }
 
+    // The kana were asked for as they are, over what was proposed for them: they are the
+    // word for their reading. Not a single one: that is in every other reading.
+    public void AddKana(string reading)
+    {
+        if (reading.Length < 2) return;
+        Put(reading, reading);
+    }
+
+    void Put(string reading, string word)
+    {
         // One word for a reading: the latest choice replaces the earlier one.
         pairs.RemoveAll(p => p.Reading == reading);
         pairs.Add((reading, word));

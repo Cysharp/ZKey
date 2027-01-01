@@ -76,6 +76,8 @@ public sealed class Key(KeyKind kind, string label, float weight = 1f)
 //   deletes what is marked. Text with more words than the slider is long gets a slider
 //   on the rows above too: each row up takes all the words of the rows below it. With
 //   text after the cursor the row below is a slider as well, for the words after it
+// - hold Enter while something is composed: a popup offers the composition as hiragana
+//   and as katakana next to the key itself, slide to choose, release to commit it so
 // - swipe down anywhere: close the keyboard
 public sealed class QwertyView : View
 {
@@ -194,6 +196,10 @@ public sealed class QwertyView : View
     float slideAnchorY;
     // The edge the space-bar slide is at: -1 the left one, 1 the right one, 0 neither.
     int slideEdge;
+    // What the popup over Enter offers: the key itself, which commits what is shown, then
+    // the composition as hiragana and as katakana.
+    static readonly KeyAlternate[] commitForms = [new("\u23CE"), new("\u3042"), new("\u30A2")];
+
     // Alternates popup; popupKey is null while it is closed.
     Key? popupKey;
     KeyAlternate[] popupAlternates = [];
@@ -252,6 +258,14 @@ public sealed class QwertyView : View
 
     // The space-bar slide reached an edge of the keyboard: -1 the start of the line, 1 its end.
     public Action<int>? LineEdgeReached { get; set; }
+
+    // Enter was held. Answers whether something is composed that could go in as kana;
+    // if not, the key stays an ordinary key.
+    public Func<bool>? KanaCommitOffered { get; set; }
+
+    // Chosen from the popup over Enter: the composition goes in as hiragana (false) or as
+    // katakana (true).
+    public Action<bool>? KanaCommitRequested { get; set; }
 
     // Sideways swipe on the space bar.
     public Action? ModeSwitchRequested { get; set; }
@@ -826,7 +840,7 @@ public sealed class QwertyView : View
                     downTime[id] = e.EventTime;
                     if (key is not null)
                     {
-                        if (key.Kind is KeyKind.Space or KeyKind.Backspace || key.OpensClipboard || AlternatesFor(key).Length > 0) ArmHold(id, key, x, downY[id]);
+                        if (key.Kind is KeyKind.Space or KeyKind.Backspace || key.OpensClipboard || AlternatesFor(key).Length > 0 || OffersCommitForms(key)) ArmHold(id, key, x, downY[id]);
                     }
                 }
                 Invalidate();
@@ -1000,11 +1014,21 @@ public sealed class QwertyView : View
         {
             var slid = sliding;
             var alternate = popupKey is null ? null : (KeyAlternate?)popupAlternates[popupIndex];
+            var index = popupIndex;
             EndHold();
 
             // A slide replaces the space: releasing after one types nothing.
             if (slid) return;
-            if (alternate is { } chosen)
+            if (alternate is not null && key.Kind == KeyKind.Enter)
+            {
+                // The first one is the key itself: it goes on as if it had been tapped.
+                if (index > 0)
+                {
+                    KanaCommitRequested?.Invoke(index == 2);
+                    return;
+                }
+            }
+            else if (alternate is { } chosen)
             {
                 KeyCommitted?.Invoke(new Key(KeyKind.Character, chosen.Output) { Direct = chosen.Direct });
                 return;
@@ -1087,12 +1111,19 @@ public sealed class QwertyView : View
             slideAnchorX = slideX;
             slideAnchorY = slideY;
         }
+        else if (holdKey.Kind == KeyKind.Enter)
+        {
+            if (KanaCommitOffered?.Invoke() == true) OpenPopup(holdKey, commitForms);
+        }
         else
         {
             OpenPopup(holdKey, AlternatesFor(holdKey));
         }
         Invalidate();
     }
+
+    // Only Japanese has kana to commit something as.
+    bool OffersCommitForms(Key key) => japanese && key.Kind == KeyKind.Enter;
 
     void EndHold()
     {

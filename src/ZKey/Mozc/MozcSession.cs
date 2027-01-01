@@ -22,6 +22,9 @@ public enum MozcSpecialKey
     Tab = 18,
     // F2 to F12 follow, one apart.
     F1 = 19,
+    // The composition, or the focused segment, as hiragana and as katakana.
+    F6 = 24,
+    F7 = 25,
     PageUp = 31,
     PageDown = 32,
     // Software-keyboard arrows. In the mobile keymap they move the cursor inside the

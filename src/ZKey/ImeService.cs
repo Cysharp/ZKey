@@ -439,6 +439,8 @@ public sealed class ImeService : InputMethodService
             KeyCommitted = OnKeyCommitted,
             CursorMoved = OnCursorMoved,
             LineEdgeReached = OnLineEdgeReached,
+            KanaCommitOffered = OnKanaCommitOffered,
+            KanaCommitRequested = OnKanaCommitRequested,
             DeleteSlideStarted = OnDeleteSlideStarted,
             DeleteSlideMoved = OnDeleteSlideMoved,
             DeleteSlideEnded = OnDeleteSlideEnded,
@@ -1502,6 +1504,39 @@ public sealed class ImeService : InputMethodService
                 if (!CommitLive() && !Apply(session.SendKey(MozcSpecialKey.Enter))) SendKeyChar('\n');
                 break;
         }
+    }
+
+    // Enter was held: the popup with the kana comes up only over a composition.
+    bool OnKanaCommitOffered()
+    {
+        VerifyComposition();
+        return japanese && session is not null && Composing;
+    }
+
+    // Chosen from the popup over Enter: the composition goes in as hiragana or as katakana.
+    // Mozc makes them, as for F6 and F7 of a hardware keyboard: all of the composition
+    // while typing, the focused segment during conversion.
+    void OnKanaCommitRequested(bool katakana)
+    {
+        VerifyComposition();
+        DismissClipChip();
+        if (session is null || !japanese || !Composing) return;
+
+        CompleteFinalN();
+        // Hiragana asked for over what live conversion shows are remembered for it, as a
+        // candidate picked from the strip is (see LearnPick). Katakana are a conversion
+        // like any other: LearnConversion sees to them.
+        var kept = !katakana && !converting && liveText is not null && preedit != mozcText
+            && session is { LearningDisabled: false } && mozcText.Length <= MaxLearnedReading && IsKana(mozcText) ? mozcText : null;
+
+        var output = session.SendKey(katakana ? MozcSpecialKey.F7 : MozcSpecialKey.F6);
+        if (!output.Consumed) return;
+
+        Apply(output);
+        if (!converting) return;
+        // Mozc shows the kana as a conversion: that is what goes in.
+        Apply(session.Submit());
+        if (kept is not null) learned?.AddKana(kept);
     }
 
     void SendDirect(Key key)

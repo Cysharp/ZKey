@@ -265,6 +265,7 @@ public sealed class MainActivity : Activity
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_cursor)).WithValue(GetString(Resource.String.touch_hold_space)));
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_line_ends)).WithValue(GetString(Resource.String.touch_slide_space_edge)));
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_mode)).WithValue(GetString(Resource.String.touch_swipe_space)));
+        card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_kana)).WithValue(GetString(Resource.String.touch_hold_enter)));
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_clipboard)).WithValue(GetString(Resource.String.touch_hold_symbols)));
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_caps)).WithValue(GetString(Resource.String.touch_double_shift)));
         card.AddRow(new SettingRow(this, style, GetString(Resource.String.shortcut_delete_words)).WithValue(GetString(Resource.String.touch_slide_backspace)));
