@@ -37,6 +37,8 @@
   <string name="rerank_summary">Moves the candidate that fits the text before it to the front</string>
   <string name="undo_title">Undo a commit with Backspace</string>
   <string name="undo_summary">Backspace right after a commit brings the composition back</string>
+  <string name="latin_title">English word suggestions</string>
+  <string name="latin_summary">In English mode, offers the words that begin with the letters typed</string>
   <string name="setup_model_title">Add the Zenz model</string>
   <string name="setup_model_summary">Optional · For live conversion, typo correction and reranking</string>
   <string name="setup_model_done">Installed</string>

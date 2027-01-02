@@ -328,6 +328,31 @@ public sealed class ImeService : InputMethodService
     const int KeepId = -4;
     MozcCandidate? forgetting;
 
+    // Latin mode types straight into the editor. What it offers, in the strip above the
+    // on-screen keys, is the rest of the word before the cursor (see LatinWords): a tap
+    // puts the word in place of the letters, and nothing else ever changes them. The list
+    // of English words is read when it is first needed, off the main thread.
+    const string LatinListAsset = "words-en.txt";
+    const int LatinWordCount = 12;
+    // These candidates have LatinWordId and the numbers below it: none is Mozc's or ours.
+    const int LatinWordId = -100;
+    LatinWordList latinList = LatinWordList.Empty;
+    bool latinListRequested;
+    // The words typed before. They are written to their file when the keyboard goes away
+    // and, should it not get that far, a while after the last one was typed.
+    LatinHistory? latinHistory;
+    Action? saveLatinHistory;
+    const int LatinSaveMs = 5000;
+    bool latinEnabled;
+    // The letters the words in the strip complete, or null when there are none.
+    string? latinTyped;
+    // The field takes suggestions, and what is typed into it may be remembered.
+    bool latinAllowed;
+    bool latinLearns;
+    // The last key of Latin mode was one of a physical keyboard: nothing is offered for
+    // it, as the letter went to the app without passing here.
+    bool latinHard;
+
     public ImeService()
     {
         sendNextArrow = SendNextArrow;
@@ -355,9 +380,12 @@ public sealed class ImeService : InputMethodService
         history = new ClipHistory(System.IO.Path.Combine(NoBackupFilesDir!.AbsolutePath, "clips.bin"));
         history.Load();
         learned = LearnedWords.Load(FilesDir!.AbsolutePath);
+        latinHistory = LatinHistory.Load(FilesDir!.AbsolutePath);
+        saveLatinHistory = latinHistory.Save;
         LoadUserWords();
         UserDictionaryStore.Changed += LoadUserWords;
         LearnedWords.Cleared += ForgetLearned;
+        LatinHistory.Cleared += ForgetLatinWords;
         clipboard = (ClipboardManager?)GetSystemService(ClipboardService);
         clipListener = new ClipListener(ReadClip);
         clipboard?.AddPrimaryClipChangedListener(clipListener);
@@ -376,6 +404,9 @@ public sealed class ImeService : InputMethodService
         ImeSettings.ModelChanged -= ReloadModel;
         UserDictionaryStore.Changed -= LoadUserWords;
         LearnedWords.Cleared -= ForgetLearned;
+        LatinHistory.Cleared -= ForgetLatinWords;
+        handler.RemoveCallbacks(saveLatinHistory!);
+        latinHistory?.Save();
         zenz?.Dispose();
         zenz = null;
         base.OnDestroy();
@@ -391,6 +422,8 @@ public sealed class ImeService : InputMethodService
         rerankEnabled = ImeSettings.GetZenzRerank(this);
         liveEnabled = ImeSettings.GetZenzLive(this) && !kanaField;
         typoEnabled = ImeSettings.GetZenzTypo(this);
+        latinEnabled = ImeSettings.GetLatinWords(this);
+        if (!latinEnabled) HideLatinWords();
 
         var wanted = session is not null && (rerankEnabled || liveEnabled || typoEnabled) && File.Exists(ZenzModel.ModelPath(this));
         if (wanted == (zenz is not null)) return;
@@ -429,6 +462,12 @@ public sealed class ImeService : InputMethodService
     }
 
     void ForgetLearned() => learned?.Forget();
+
+    void ForgetLatinWords()
+    {
+        latinHistory?.Forget();
+        if (latinTyped is not null) UpdateLatinWords();
+    }
 
     public override View OnCreateInputView()
     {
@@ -1126,6 +1165,9 @@ public sealed class ImeService : InputMethodService
             var learningDisabled = ForbidsLearning(attribute);
             if (session is not null) session.LearningDisabled = learningDisabled;
             keyboard?.SetLearningDisabled(learningDisabled);
+            latinAllowed = TakesSuggestions(attribute);
+            // An address is made of words that are none: www, com, a name before the @.
+            latinLearns = latinAllowed && !learningDisabled && !IsAddress(attribute);
         }
 
         inputStarted = true;
@@ -1151,6 +1193,7 @@ public sealed class ImeService : InputMethodService
     {
         base.OnFinishInput();
         inputStarted = false;
+        latinHistory?.Save();
         CloseClipList();
         hardKeysDown.Clear();
         handler.RemoveCallbacks(clearBadge!);
@@ -1179,6 +1222,7 @@ public sealed class ImeService : InputMethodService
         // The framework finishes the composing text itself here; only Mozc needs to forget it.
         base.OnFinishInputView(finishingInput);
         keysShown = false;
+        latinHistory?.Save();
         deleteSlide = null;
         ResetComposition();
         CloseClipPanel();
@@ -1195,6 +1239,14 @@ public sealed class ImeService : InputMethodService
         {
             arrowInFlight = false;
             SendNextArrow();
+        }
+
+        // Latin mode: what is offered is about the word the cursor is now at the end of.
+        // Not for every step of a cursor on its way: the last one says where it is.
+        if (!japanese && !arrowInFlight)
+        {
+            if (newSelStart == newSelEnd) UpdateLatinWords();
+            else HideLatinWords();
         }
 
         var hasRegion = candidatesStart >= 0;
@@ -1247,6 +1299,19 @@ public sealed class ImeService : InputMethodService
         };
     }
 
+    // Fields of text that do not ask keyboards to keep their suggestions to themselves
+    // (a user name, a line of code), and no passwords.
+    static bool TakesSuggestions(EditorInfo info)
+    {
+        if ((info.InputType & InputTypes.MaskClass) != InputTypes.ClassText) return false;
+        if ((info.InputType & InputTypes.TextFlagNoSuggestions) != 0) return false;
+
+        return (info.InputType & InputTypes.MaskVariation) is not (InputTypes.TextVariationPassword or InputTypes.TextVariationVisiblePassword or InputTypes.TextVariationWebPassword);
+    }
+
+    static bool IsAddress(EditorInfo info) =>
+        (info.InputType & InputTypes.MaskVariation) is InputTypes.TextVariationUri or InputTypes.TextVariationEmailAddress or InputTypes.TextVariationWebEmailAddress;
+
     // Passwords, addresses and non-text fields start in Latin mode.
     static bool WantsJapanese(EditorInfo info)
     {
@@ -1276,6 +1341,7 @@ public sealed class ImeService : InputMethodService
         var undo = lastCommit;
         VerifyComposition();
         DismissClipChip();
+        latinHard = false;
 
         // Right after a commit Backspace takes the commit back.
         if (key.Kind == KeyKind.Backspace && japanese && undo is not null && UndoCommit(undo)) return;
@@ -1359,8 +1425,16 @@ public sealed class ImeService : InputMethodService
             return true;
         }
 
+        if (!japanese)
+        {
+            // The app types the key itself. The words in the strip were for the letters
+            // of the on-screen keys.
+            latinHard = true;
+            HideLatinWords();
+            return false;
+        }
         // Alt and Win/Cmd combinations are the system's and the app's.
-        if (!japanese || other) return false;
+        if (other) return false;
 
         var undo = lastCommit;
         VerifyComposition();
@@ -1511,6 +1585,8 @@ public sealed class ImeService : InputMethodService
         preferJapanese = !japanese;
         SetJapanese(!japanese);
         if (HardKeyboardMode) ShowModeBadge();
+        // The cursor may be at the end of a word already.
+        if (!japanese) UpdateLatinWords();
     }
 
     // A sentence mark was typed at the end of the composition: with the switch on, what
@@ -1612,15 +1688,19 @@ public sealed class ImeService : InputMethodService
         switch (key.Kind)
         {
             case KeyKind.Character:
+                // Anything that is no part of a word ends the one before it.
+                if (key.Output.Length != 1 || !LatinWords.IsWordChar(key.Output[0])) RememberLatinWord();
                 CurrentInputConnection?.CommitText(key.Output, 1);
                 break;
             case KeyKind.Space:
+                RememberLatinWord();
                 CurrentInputConnection?.CommitText(" ", 1);
                 break;
             case KeyKind.Backspace:
                 SendDownUpKeyEvents(Keycode.Del);
                 break;
             case KeyKind.Enter:
+                RememberLatinWord();
                 SendKeyChar('\n');
                 break;
         }
@@ -1911,7 +1991,11 @@ public sealed class ImeService : InputMethodService
                 break;
             case KeepId:
                 forgetting = null;
-                ShowCandidates(mozcCandidates, -1);
+                if (asked is { Id: <= LatinWordId }) UpdateLatinWords();
+                else ShowCandidates(mozcCandidates, -1);
+                break;
+            case <= LatinWordId:
+                AcceptLatinWord(candidate.Value);
                 break;
             default:
                 if (session is null) break;
@@ -1926,8 +2010,17 @@ public sealed class ImeService : InputMethodService
     // hand before, can be forgotten. The strip asks first.
     void OnCandidateLongPressed(MozcCandidate candidate)
     {
-        if (session is null || candidate.Id < 0) return;
-        if (!candidate.FromHistory && learned?.Contains(candidate.Value) != true) return;
+        if (candidate.Id <= LatinWordId)
+        {
+            // A word of Latin mode that was typed before: forgotten, it is as likely
+            // again as the list of English words has it, or gone.
+            if (latinHistory?.Match(candidate.Value) is null) return;
+        }
+        else
+        {
+            if (session is null || candidate.Id < 0) return;
+            if (!candidate.FromHistory && learned?.Contains(candidate.Value) != true) return;
+        }
 
         forgetting = candidate;
         // An answer of zenz that is still on its way must not put the candidates back.
@@ -1943,6 +2036,12 @@ public sealed class ImeService : InputMethodService
     void ForgetCandidate(MozcCandidate candidate)
     {
         forgetting = null;
+        if (candidate.Id <= LatinWordId)
+        {
+            if (latinHistory?.Match(candidate.Value) is { } typedBefore) latinHistory.Remove(typedBefore);
+            UpdateLatinWords();
+            return;
+        }
         learned?.Remove(candidate.Value);
 
         var output = candidate.FromHistory ? session?.DeleteCandidateFromHistory(candidate.Id) : null;
@@ -2908,7 +3007,120 @@ public sealed class ImeService : InputMethodService
     {
         candidatesVersion++;
         offerFocused = false;
+        // Whatever is shown now, it is not the words of Latin mode any more (UpdateLatinWords
+        // says so again when it is).
+        latinTyped = null;
         DisplayCandidates(candidates, focused);
+    }
+
+    // The letters before the cursor that words are offered for, or null: only in Latin
+    // mode with the on-screen keys, in a field that takes suggestions, and only at the
+    // end of a word.
+    string? LatinTyped()
+    {
+        if (!latinEnabled || japanese || !keysShown || latinHard || !latinAllowed) return null;
+        var connection = CurrentInputConnection;
+        if (connection is null) return null;
+
+        // One more than a word can be long, and what is before it.
+        var typed = LatinWords.WordAtEnd(connection.GetTextBeforeCursor(LatinWords.MaxWordLength + 2, 0) ?? "");
+        if (typed.Length == 0) return null;
+        // In the middle of a word there is nothing to complete.
+        var after = connection.GetTextAfterCursor(1, 0);
+        if (after is { Length: > 0 } && (LatinWords.IsWordChar(after[0]) || char.IsAsciiDigit(after[0]))) return null;
+        return typed;
+    }
+
+    // Shows the words the letters before the cursor can become, or takes them away.
+    void UpdateLatinWords()
+    {
+        if (LatinTyped() is not { } typed)
+        {
+            HideLatinWords();
+            return;
+        }
+
+        RequestLatinList();
+        var words = LatinWords.Complete(typed, latinList, latinHistory, userWords, LatinWordCount);
+        if (words.Count == 0)
+        {
+            HideLatinWords();
+            return;
+        }
+
+        List<MozcCandidate> candidates = new(words.Count);
+        for (var i = 0; i < words.Count; i++) candidates.Add(new MozcCandidate(LatinWordId - i, words[i], ""));
+        forgetting = null;
+        ShowCandidates(candidates, -1);
+        latinTyped = typed;
+    }
+
+    void HideLatinWords()
+    {
+        if (latinTyped is null) return;
+        forgetting = null;
+        ShowCandidates([], -1);
+    }
+
+    // A word was picked: it takes the place of the letters it was offered for.
+    void AcceptLatinWord(string word)
+    {
+        var connection = CurrentInputConnection;
+        if (latinTyped is not { } typed || connection is null) return;
+
+        // Only if they are still what is before the cursor.
+        if (LatinTyped() == typed)
+        {
+            connection.BeginBatchEdit();
+            connection.DeleteSurroundingText(typed.Length, 0);
+            connection.CommitText(word, 1);
+            connection.EndBatchEdit();
+        }
+        // Not left to the editor's report: a word as long as its letters (GitHub for
+        // github) leaves the cursor where it was, and then there is none.
+        UpdateLatinWords();
+    }
+
+    // A word of Latin mode is finished: a space, a mark or Enter follows it. Typed often,
+    // it comes before the other words its letters begin.
+    void RememberLatinWord()
+    {
+        if (!latinEnabled || !latinLearns || latinHistory is null) return;
+
+        var before = CurrentInputConnection?.GetTextBeforeCursor(LatinWords.MaxWordLength + 2, 0);
+        if (string.IsNullOrEmpty(before)) return;
+        if (LatinWords.Remembered(LatinWords.WordAtEnd(before), latinList) is not { } word) return;
+
+        latinHistory.Use(word);
+        handler.RemoveCallbacks(saveLatinHistory!);
+        handler.PostDelayed(saveLatinHistory!, LatinSaveMs);
+    }
+
+    void RequestLatinList()
+    {
+        if (latinListRequested) return;
+        latinListRequested = true;
+
+        var assets = Assets!;
+        new Thread(() =>
+        {
+            try
+            {
+                using var reader = new StreamReader(assets.Open(LatinListAsset)!, Encoding.UTF8);
+                var list = LatinWordList.Parse(reader.ReadToEnd());
+                handler.Post(() =>
+                {
+                    latinList = list;
+                    // The words shown so far were the user's own only.
+                    if (!japanese) UpdateLatinWords();
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag, "word list: " + ex);
+            }
+        })
+        { IsBackground = true, Name = "words" }.Start();
     }
 
     void DisplayCandidates(List<MozcCandidate> candidates, int focused)
@@ -2978,7 +3190,8 @@ public sealed class ImeService : InputMethodService
 
     static void Fill(CandidateStripView strip, HorizontalScrollView scroll, List<MozcCandidate> candidates, int focused, bool offered)
     {
-        strip.SetCandidates(candidates, focused, offered);
+        // The words of Latin mode are picked by hand only: none of them is the first.
+        strip.SetCandidates(candidates, focused, offered, candidates.Count > 0 && candidates[0].Id <= LatinWordId);
         // Scroll after the strip has been laid out with its new width.
         // Not at all while the focused candidate is in view from the start: an offered
         // correction in front of it stays whole.

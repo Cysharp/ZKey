@@ -62,6 +62,8 @@ URL のように長い文字列では、スライダーが上の段にも現れ�
 
 ![](./docs/keyboard9.png)
 
+英数モードでは、入力中の文字から始まる英単語が候補欄に出ます（`impl` で implemented、implementation など）。タップすると、打ちかけの文字がその単語に置き換わります。タップしない限り、入力した文字が書き換えられることはありません。アポストロフィは打たなくても見つかり（`dont` で don't）、大文字で打ち始めれば候補も大文字になります。2回以上入力した単語は、英単語のリストにないものも含めて候補の先頭に出るようになり、長押しで履歴から削除できます。ユーザー辞書の単語も、英字で始まるもの（読みがかなの MessagePack など）と英字表記は候補に出ます。設定の「英単語の候補」でオフにできます。
+
 Bluetoothキーボードを接続した場合は
 
 * 日本語/英数の切り替え - Ctrl + Space
@@ -79,7 +81,7 @@ Bluetoothキーボードを接続した場合は
 
 ZKey is licensed under the MIT License.
 
-The APK contains Mozc (BSD 3-Clause) with its dictionary data, ZenzInfer (MIT) and the .NET
-runtime (MIT); their notices are shown in the app under "Open-source licenses". The zenz model
-is not part of the app. It is the work of Miwa Keita, licensed under CC BY-SA 4.0, and is
+The APK contains Mozc (BSD 3-Clause) with its dictionary data, ZenzInfer (MIT), the English
+word list of the AOSP keyboard (Apache 2.0) and the .NET runtime (MIT); their notices are
+shown in the app under "Open-source licenses". The zenz model is not part of the app. It is the work of Miwa Keita, licensed under CC BY-SA 4.0, and is
 redistributed unchanged on the Releases page.

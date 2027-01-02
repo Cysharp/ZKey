@@ -53,6 +53,13 @@ public static class ImeSettings
 
     public static void SetUndoCommit(Context context, bool value) => Set(context, UndoCommitKey, value);
 
+    // Whether Latin mode offers the words that begin with the letters typed.
+    const string LatinWordsKey = "latin_words";
+
+    public static bool GetLatinWords(Context context) => Open(context).GetBoolean(LatinWordsKey, true);
+
+    public static void SetLatinWords(Context context, bool value) => Set(context, LatinWordsKey, value);
+
     static void Set(Context context, string key, bool value)
     {
         // Apply() changes what the getters see right away; only the write to disk is late.

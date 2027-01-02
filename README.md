@@ -95,12 +95,13 @@ downloads from Hugging Face at a fixed revision and checks against its SHA-256.
 | `tests/ZKey.Tests` | Tests of `ZKey.Core`, run on the PC |
 | `external/ZenzInfer` | Submodule: the source of the C# binding and of `libzenzinfer.so` |
 | `src/ZKey/native` | Prebuilt `libmozc.so` and `libzenzinfer.so`; `PROVENANCE.md` says where they come from, `build-zenzinfer.ps1` builds the latter from the submodule |
+| `tools` | `make-words-en.py` makes `src/ZKey/Assets/words-en.txt`, the words offered in English mode, from the AOSP keyboard's word list |
 
 ## License
 
 ZKey is licensed under the MIT License.
 
-The APK contains Mozc (BSD 3-Clause) with its dictionary data, ZenzInfer (MIT) and the .NET
-runtime (MIT); their notices are shown in the app under "Open-source licenses". The zenz model
-is not part of the app. It is the work of Miwa Keita, licensed under CC BY-SA 4.0, and is
+The APK contains Mozc (BSD 3-Clause) with its dictionary data, ZenzInfer (MIT), the English
+word list of the AOSP keyboard (Apache 2.0) and the .NET runtime (MIT); their notices are
+shown in the app under "Open-source licenses". The zenz model is not part of the app. It is the work of Miwa Keita, licensed under CC BY-SA 4.0, and is
 redistributed unchanged on the Releases page.

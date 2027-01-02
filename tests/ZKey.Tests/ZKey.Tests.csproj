@@ -17,6 +17,11 @@
     <ProjectReference Include="..\..\src\ZKey.Core\ZKey.Core.csproj" />
   </ItemGroup>
 
+  <!-- The list of English words that ships with the keyboard: the tests read it as it is. -->
+  <ItemGroup>
+    <None Include="..\..\src\ZKey\Assets\words-en.txt" Link="words-en.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Shouldly" />

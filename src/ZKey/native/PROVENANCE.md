@@ -56,6 +56,21 @@ The zenz models (GGUF, CC BY-SA 4.0, by Miwa-Keita on Hugging Face) are not in t
 repository or the APK: the app's screen copies the file the user picks into the app's private
 files folder, and the engine and the benchmark read it from there.
 
+# English word list
+
+`Assets/words-en.txt`, the words offered while typing in English mode, is made from the
+English word list of the AOSP keyboard (LatinIME, Apache License 2.0):
+
+```
+https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/main/dictionaries/en_wordlist.combined.gz
+```
+
+as it was on 2027-01-02: the list's own header says `version=54`, and the file's SHA-256 is
+`07682388185c285d307e341d1733331af8699f735b4137e9f22571017fab69d2`. `tools/make-words-en.py`
+makes the asset from the unpacked file and says what it keeps: the words written in letters
+with a frequency of 60 or more, 60,439 of the list's 165,544, without the ones marked as
+offensive or as no word. Run on the same file it makes the same asset byte for byte.
+
 # License notices in the app
 
 `Assets/licenses/*.txt` are what the licenses screen (`LicensesActivity`) shows:
@@ -68,6 +83,7 @@ files folder, and the engine and the benchmark read it from there.
 | `dotnet-runtime.txt` | `LICENSE.TXT` and `THIRD-PARTY-NOTICES.TXT` of the NuGet package `Microsoft.NETCore.App.Runtime.NativeAOT.android-arm64` 11.0.0 |
 | `dotnet-android.txt` | the same two files of the pack `Microsoft.Android.Runtime.NativeAOT.37.android-arm64` 37.2.29 |
 | `zenz-model.txt` | written here; the license is the one the model's Hugging Face page states |
+| `aosp-latinime.txt` | `NOTICE` of LatinIME (branch `main`, 2027-01-02) as it is, under a few lines written here that say what was taken and changed |
 
 Lines longer than 80 letters are wrapped; nothing else is changed. They are to be made again
 when one of those versions changes.

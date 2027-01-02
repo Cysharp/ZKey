@@ -27,6 +27,9 @@ public sealed class UserWordIndex
     // a hundred thousand readings, so there is no list for each.
     readonly Dictionary<string, string> words = [];
     readonly Dictionary<string, (string Spelling, bool Automatic)> spellings = [];
+    // The registered words that begin with a Latin letter, whatever their reading: Latin
+    // mode completes to them (see LatinWords).
+    readonly HashSet<string> latin = [];
     int maxReadingLength;
 
     public int MaxSpellingLength { get; private set; }
@@ -52,6 +55,7 @@ public sealed class UserWordIndex
         if (!words.TryGetValue(reading, out var known)) words[reading] = word;
         else if (Array.IndexOf(known.Split('\t'), word) < 0) words[reading] = known + "\t" + word;
         maxReadingLength = Math.Max(maxReadingLength, reading.Length);
+        if (word.Length >= 2 && LatinWords.IsLetter(word[0])) latin.Add(word);
     }
 
     public bool TryGetSpelling(ReadOnlySpan<char> keys, out string spelling, out bool automatic)
@@ -70,6 +74,30 @@ public sealed class UserWordIndex
             if (spelling.Length > keys.Length && spelling.AsSpan().StartsWith(keys, StringComparison.Ordinal)) return true;
         }
         return false;
+    }
+
+    // What Latin mode can complete the typed letters to. First the Latin spellings whose
+    // keys, or whose own letters, begin with them: the shortest keys first. Then the other
+    // registered words that are written so (MessagePack, whatever its reading is): the
+    // shortest first. The key is lower case, without apostrophes (see LatinWords).
+    public List<string> LatinFor(ReadOnlySpan<char> key)
+    {
+        List<(string Keys, string Spelling)> found = [];
+        foreach (var (keys, (spelling, _)) in spellings)
+        {
+            if (keys.AsSpan().StartsWith(key, StringComparison.Ordinal) || LatinWords.Begins(key, spelling)) found.Add((keys, spelling));
+        }
+        found.Sort((a, b) => a.Keys.Length != b.Keys.Length ? a.Keys.Length.CompareTo(b.Keys.Length) : string.CompareOrdinal(a.Keys, b.Keys));
+        var result = found.ConvertAll(entry => entry.Spelling);
+
+        List<string> written = [];
+        foreach (var word in latin)
+        {
+            if (LatinWords.Begins(key, word) && !result.Contains(word)) written.Add(word);
+        }
+        written.Sort((a, b) => a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b));
+        result.AddRange(written);
+        return result;
     }
 
     // The registered words whose reading occurs somewhere in the reading.

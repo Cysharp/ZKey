@@ -23,6 +23,7 @@ public sealed class LicensesActivity : Activity
     [
         ("Mozc", "BSD 3-Clause", "mozc.txt", true),
         ("ZenzInfer", "MIT", "zenzinfer.txt", true),
+        ("AOSP LatinIME English word list", "Apache 2.0", "aosp-latinime.txt", true),
         ("Zig standard library", "MIT", "zig.txt", true),
         (".NET Runtime", "MIT", "dotnet-runtime.txt", true),
         (".NET for Android", "MIT", "dotnet-android.txt", true),

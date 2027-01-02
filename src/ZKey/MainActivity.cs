@@ -215,6 +215,7 @@ public sealed class MainActivity : Activity
         card.AddRow(marksRow);
         card.AddRow(ToggleRow(Resource.String.rerank_title, Resource.String.rerank_summary, ImeSettings.GetZenzRerank, ImeSettings.SetZenzRerank, needsModel: true));
         card.AddRow(ToggleRow(Resource.String.undo_title, Resource.String.undo_summary, ImeSettings.GetUndoCommit, ImeSettings.SetUndoCommit));
+        card.AddRow(ToggleRow(Resource.String.latin_title, Resource.String.latin_summary, ImeSettings.GetLatinWords, ImeSettings.SetLatinWords));
         return card;
     }
 
@@ -526,6 +527,7 @@ public sealed class MainActivity : Activity
             Mozc.MozcSession.EnsureEngine(this);
             Mozc.MozcSession.ClearLearning();
             LearnedWords.Clear(FilesDir!.AbsolutePath);
+            LatinHistory.Clear(FilesDir!.AbsolutePath);
             Tell(GetString(Resource.String.forget_done));
         }
         catch (Exception ex)

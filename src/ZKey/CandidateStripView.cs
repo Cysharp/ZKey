@@ -43,6 +43,8 @@ public sealed class CandidateStripView : View
     // The first candidate is a correction of what was typed, not one of Mozc's: it is
     // written like Mozc's first, over a line in the accent color.
     bool offered;
+    // None of the candidates is the one the next key would take: they are written alike.
+    bool alike;
     const float OfferLineGapDp = 4f;
     const float OfferLineWidthDp = 1.5f;
 
@@ -71,11 +73,12 @@ public sealed class CandidateStripView : View
         iconPaint.StrokeWidth = 1.4f * density;
     }
 
-    public void SetCandidates(List<MozcCandidate> items, int focusedIndex, bool firstIsOffer = false)
+    public void SetCandidates(List<MozcCandidate> items, int focusedIndex, bool firstIsOffer = false, bool allAlike = false)
     {
         candidates = items;
         focused = focusedIndex;
         offered = firstIsOffer && items.Count > 0;
+        alike = allAlike;
         pressed = -1;
         RemoveCallbacks(longPress);
         chipPressed = false;
@@ -180,7 +183,7 @@ public sealed class CandidateStripView : View
                 var offer = offered && i == 0;
                 textPaint.Color = theme.Text;
                 // Toned down, except Mozc's first.
-                if (i > (offered ? 1 : 0)) textPaint.Alpha = OtherAlpha;
+                if (i > (offered ? 1 : 0) && !alike) textPaint.Alpha = OtherAlpha;
 
                 if (offer && i != pressed)
                 {
