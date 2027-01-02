@@ -67,6 +67,7 @@ Bluetoothキーボードを接続した場合は
 * 日本語/英数の切り替え - Ctrl + Space
 * 画面キーボードの表示 - Ctrl + Shift + Space
 * クリップボード履歴 - Ctrl + Shift + V
+* 打ち間違いの補正候補を選ぶ - Tab（Enter で確定）
 
 がショートカットとして割り当てられています。
 

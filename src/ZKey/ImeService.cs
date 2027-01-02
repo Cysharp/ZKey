@@ -73,6 +73,10 @@ public sealed class ImeService : InputMethodService
     List<MozcCandidate> shownCandidates = [];
     int shownFocused = -1;
     bool shownOffered;
+    // The offer in front of the candidates has the focus, taken there with the Tab key of
+    // a physical keyboard; and where the focus was before, which is where Mozc has it.
+    bool offerFocused;
+    int focusBehindOffer = -1;
     // Our window has the list's size and place rather than the bottom of the screen.
     bool windowFloating;
     // The framework's bar in our window, and the height it had before the list took it.
@@ -1363,6 +1367,7 @@ public sealed class ImeService : InputMethodService
         // Composing, or looking at suggestions for what comes next.
         var engaged = Composing || candidatesShown;
         var modifiers = (ctrl ? MozcModifiers.Ctrl : MozcModifiers.None) | (shift ? MozcModifiers.Shift : MozcModifiers.None);
+        if (HandleOfferKey(keyCode, modifiers)) return true;
 
         MozcOutput output;
         var typed = '\0';
@@ -1422,6 +1427,54 @@ public sealed class ImeService : InputMethodService
             if (keyCode == Keycode.Escape) return true;
         }
         return false;
+    }
+
+    // The offer in front of the candidates is none of Mozc's, so none of its keys reaches
+    // it. Tab does: from the reading the offer comes before Mozc's first candidate, and
+    // Shift+Tab goes back to it from there. On the offer Enter takes it, Tab and Shift+Tab
+    // go on to Mozc's candidates, and Escape leaves it. True when the key was used up.
+    bool HandleOfferKey(Keycode keyCode, MozcModifiers modifiers)
+    {
+        var plain = modifiers == MozcModifiers.None;
+        var back = modifiers == MozcModifiers.Shift;
+        var tab = keyCode == Keycode.Tab && (plain || back);
+
+        if (!offerFocused)
+        {
+            if (!tab || !shownOffered) return false;
+            // Mozc's first candidate is the second one shown.
+            if (back ? shownFocused != 1 : shownFocused >= 0) return false;
+            FocusOffer(true);
+            return true;
+        }
+
+        if (keyCode is Keycode.Enter or Keycode.NumpadEnter && plain)
+        {
+            OnCandidateSelected(shownCandidates[0]);
+            return true;
+        }
+
+        // Shift on its way to Shift+Tab is no key yet.
+        if (KeyEvent.IsModifierKey(keyCode)) return false;
+
+        // Any other key leaves the offer, and then does what it does.
+        var behind = focusBehindOffer;
+        FocusOffer(false);
+        if (keyCode == Keycode.Escape && plain) return true;
+        // Towards where the focus came from it is there already; the other way is Mozc's.
+        return tab && (back ? behind < 0 : behind >= 0);
+    }
+
+    void FocusOffer(bool on)
+    {
+        if (on == offerFocused) return;
+
+        var focused = on ? 0 : focusBehindOffer;
+        if (on) focusBehindOffer = shownFocused;
+        offerFocused = on;
+        LogCandidates(shownCandidates, shownOffered, focused);
+        if (strip is not null && stripScroll is not null) Fill(strip, stripScroll, shownCandidates, focused, shownOffered);
+        FillFloat(shownCandidates, focused, shownOffered);
     }
 
     static MozcSpecialKey? SpecialKeyFor(Keycode keyCode) => keyCode switch
@@ -1881,7 +1934,8 @@ public sealed class ImeService : InputMethodService
         candidatesVersion++;
         List<MozcCandidate> question = [new(ForgetId, "履歴から削除: " + candidate.Value, ""), new(KeepId, "キャンセル", "")];
         candidatesShown = true;
-        LogCandidates(question, false);
+        offerFocused = false;
+        LogCandidates(question, false, -1);
         if (strip is not null && stripScroll is not null) Fill(strip, stripScroll, question, -1, false);
         FillFloat(question, -1, false);
     }
@@ -2853,6 +2907,7 @@ public sealed class ImeService : InputMethodService
     void ShowCandidates(List<MozcCandidate> candidates, int focused)
     {
         candidatesVersion++;
+        offerFocused = false;
         DisplayCandidates(candidates, focused);
     }
 
@@ -2877,8 +2932,15 @@ public sealed class ImeService : InputMethodService
             candidates = [new MozcCandidate(TypoUndoId, typed, ""), .. candidates];
             if (focused >= 0) focused++;
         }
+        // The focus stays on the offer while the candidates behind it are put in order.
+        if (!offered) offerFocused = false;
+        else if (offerFocused)
+        {
+            focusBehindOffer = focused;
+            focused = 0;
+        }
         candidatesShown = candidates.Count > 0;
-        LogCandidates(candidates, offered);
+        LogCandidates(candidates, offered, focused);
 
         if (strip is not null && stripScroll is not null)
         {
@@ -2907,11 +2969,11 @@ public sealed class ImeService : InputMethodService
         UpdateFloat();
     }
 
-    static void LogCandidates(List<MozcCandidate> candidates, bool offered)
+    static void LogCandidates(List<MozcCandidate> candidates, bool offered, int focused)
     {
         // Off unless asked for with: adb shell setprop log.tag.ImeStrip DEBUG
         if (!Log.IsLoggable("ImeStrip", LogPriority.Debug)) return;
-        Log.Debug("ImeStrip", string.Join(" | ", candidates.Take(7).Select(c => c.Value + (c.FromHistory ? "#h" : "") + (c.FromUserDictionary ? "#u" : ""))) + $" ({candidates.Count}{(offered ? ", offer" : "")})");
+        Log.Debug("ImeStrip", string.Join(" | ", candidates.Take(7).Select(c => c.Value + (c.FromHistory ? "#h" : "") + (c.FromUserDictionary ? "#u" : ""))) + $" ({candidates.Count}{(offered ? ", offer" : "")}{(focused >= 0 ? $", focus {focused}" : "")})");
     }
 
     static void Fill(CandidateStripView strip, HorizontalScrollView scroll, List<MozcCandidate> candidates, int focused, bool offered)
