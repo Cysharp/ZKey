@@ -75,7 +75,8 @@ public sealed class Key(KeyKind kind, string label, float weight = 1f)
 //   after word for deletion; sliding back lets them go again, and lifting the finger
 //   deletes what is marked. Text with more words than the slider is long gets a slider
 //   on the rows above too: each row up takes all the words of the rows below it. With
-//   text after the cursor the row below is a slider as well, for the words after it
+//   text after the cursor the row below is a slider as well, for the words after it.
+//   The split layout's slider goes across both halves
 // - hold Enter while something is composed: a popup offers the composition as hiragana
 //   and as katakana next to the key itself, slide to choose, release to commit it so
 // - swipe down anywhere: close the keyboard
@@ -545,7 +546,7 @@ public sealed class QwertyView : View
             foreach (var key in Rows[rowIndex])
             {
                 // The slider is in their place.
-                if (InDeleteTrack(rowIndex, key)) continue;
+                if (InDeleteTrack(rowIndex)) continue;
 
                 keyPaint.Color = ColorFor(key);
                 canvas.DrawRoundRect(key.Bounds, radius, radius, keyPaint);
@@ -604,10 +605,10 @@ public sealed class QwertyView : View
         canvas.DrawRoundRect(bounds.CenterX() - halfWidth, top, bounds.CenterX() + halfWidth, top + 2f * density, density, density, flatPaint);
     }
 
-    // The keys the slider replaces: Backspace's row and the rows its lines are on, or the
-    // half of them Backspace is on.
-    bool InDeleteTrack(int rowIndex, Key key) =>
-        deletePointer >= 0 && rowIndex <= deleteRowIndex - deleteLowest && rowIndex >= deleteRowIndex - deleteLines && (!split || key.Right == deleteKey!.Right);
+    // The rows the slider replaces: Backspace's own and the ones its lines are on. Split,
+    // that is both halves and the gap between them: one half alone is too short a way.
+    bool InDeleteTrack(int rowIndex) =>
+        deletePointer >= 0 && rowIndex <= deleteRowIndex - deleteLowest && rowIndex >= deleteRowIndex - deleteLines;
 
     // The row a line of the slider is on.
     RectF DeleteLineBounds(int line) => Rows[deleteRowIndex - line][0].Bounds;
@@ -939,11 +940,9 @@ public sealed class QwertyView : View
         // Steps are counted from where the finger is now, not from where it landed.
         deleteAnchorX = x;
 
+        // The track is as long as the row, from its first key to Backspace.
         var left = key.Bounds.Left;
-        foreach (var other in Rows[deleteRowIndex])
-        {
-            if (InDeleteTrack(deleteRowIndex, other)) left = Math.Min(left, other.Bounds.Left);
-        }
+        foreach (var other in Rows[deleteRowIndex]) left = Math.Min(left, other.Bounds.Left);
         deleteTrack.Set(left, key.Bounds.Top, key.Bounds.Right, key.Bounds.Bottom);
 
         // A line holds the words the key passes on its way to the end of the track. Words
